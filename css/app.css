@@ -380,3 +380,12 @@ legend { font-size: 14px; color: var(--doux); margin-bottom: 4px; padding: 0; }
 .med-details { border-top: 1px dashed var(--trait); margin-top: 8px; padding-top: 6px; cursor: default; }
 .med-details .med-liens { align-items: center; margin-top: 8px; gap: 6px 14px; }
 .btn.petit { white-space: nowrap; }
+
+/* Suspension provisoire d'un traitement */
+.suspension { margin: 6px 0 4px; padding: 6px 10px; border-radius: 10px; background: var(--orange-clair); color: var(--orange); font-size: 13.5px; font-weight: 600; }
+.suspension.a-venir { background: var(--bleu-clair); color: var(--bleu); }
+.med.suspendu .poso, .med.suspendu .med-tete strong, .med.suspendu .dosage { opacity: .45; }
+.med.suspendu .med-tete strong { text-decoration: line-through; }
+.raccourcis-duree { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 6px; }
+.chip-btn { font: inherit; font-size: 13.5px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--carte); color: var(--texte); cursor: pointer; }
+.pense-bete.suspendus h3 { color: var(--rouge); }

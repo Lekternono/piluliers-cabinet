@@ -27,7 +27,7 @@ export function createDemoApi() {
     });
   }
   const CHAMPS_LIGNE = ['medicament', 'dosage', 'forme', 'matin', 'midi', 'soir', 'coucher', 'si_besoin', 'jours',
-    'date_debut', 'date_fin', 'consignes', 'hors_pilulier', 'gere_patient', 'actif', 'ordonnance_id'];
+    'date_debut', 'date_fin', 'consignes', 'hors_pilulier', 'gere_patient', 'actif', 'ordonnance_id', 'suspendu_du', 'suspendu_au', 'motif_suspension'];
 
   return {
     demo: true,

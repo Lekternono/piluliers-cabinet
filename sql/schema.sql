@@ -390,3 +390,12 @@ alter table public.lignes add column if not exists gere_patient boolean not null
 -- Remise à zéro des rappels de fin (migration ordonnances_rappel_actif) : rappel_actif = false pour les
 -- ordonnances saisies avant le 25/11/2026 ; réactivé par un retrait de médicaments noté pour le patient
 alter table public.ordonnances add column if not exists rappel_actif boolean not null default true;
+
+-- Suspension provisoire d'un traitement (migration lignes_suspension, 02/12/2026) :
+-- le médicament reste actif mais sort du pilulier et du plan de prise entre suspendu_du et suspendu_au (inclus,
+-- sans date de fin = jusqu'à nouvel ordre). Ces champs font partie des changements datés et journalisés.
+alter table public.lignes add column if not exists suspendu_du date;
+alter table public.lignes add column if not exists suspendu_au date;
+alter table public.lignes add column if not exists motif_suspension text;
+alter table public.lignes add constraint lignes_suspension_dates check (suspendu_au is null or suspendu_du is null or suspendu_au >= suspendu_du);
+-- lignes_controle() compare aussi (suspendu_du, suspendu_au, motif_suspension) pour dater et signer le changement.

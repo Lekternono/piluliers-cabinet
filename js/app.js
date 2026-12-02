@@ -66,10 +66,21 @@ const unite = (l, n = 1) => { const u = UNITES[l.forme] || ''; return u === 'sac
 const quotidien = (l) => (l.jours || []).length === 7;
 const joursTexte = (l) => (quotidien(l) ? 'tous les jours' : (l.jours || []).slice().sort().map((j) => JABR[j]).join(' '));
 const totalJour = (l) => MOMENTS.reduce((s, [k]) => s + (Number(l[k]) || 0), 0);
-const verbeLigne = (l) => (!l.actif ? 'arrêté' : l.created_at && l.modifie_le && Math.abs(new Date(l.modifie_le) - new Date(l.created_at)) < 10000 ? 'ajouté' : 'modifié');
+const verbeLigne = (l) => (!l.actif ? 'arrêté' : l.suspendu_du && (!l.suspendu_au || l.suspendu_au >= ymd(new Date())) ? 'suspendu' : l.created_at && l.modifie_le && Math.abs(new Date(l.modifie_le) - new Date(l.created_at)) < 10000 ? 'ajouté' : 'modifié');
+
+// Suspension provisoire : du suspendu_du au suspendu_au inclus (sans date de fin = jusqu'à nouvel ordre)
+const suspendueLe = (l, s) => !!l.suspendu_du && s >= l.suspendu_du && (!l.suspendu_au || s <= l.suspendu_au);
+const suspensionEnCours = (l) => l.actif && suspendueLe(l, today());
+const suspensionAVenir = (l) => l.actif && !!l.suspendu_du && l.suspendu_du > today();
+const suspensionVisible = (l) => suspensionEnCours(l) || suspensionAVenir(l);
+function texteSuspension(l) {
+  const fin = l.suspendu_au ? `jusqu'au ${fmt(l.suspendu_au)} inclus (reprise le ${fmt(addDays(l.suspendu_au, 1))})` : "jusqu'à nouvel ordre";
+  return `${l.suspendu_du > today() ? `Suspendu à partir du ${fmt(l.suspendu_du)}, ` : 'Suspendu '}${fin}${l.motif_suspension ? ` · ${l.motif_suspension}` : ''}`;
+}
 
 function actifLe(l, s) {
   if (!l.actif) return false;
+  if (suspendueLe(l, s)) return false;
   if (l.date_debut && s < l.date_debut) return false;
   if (l.date_fin && s > l.date_fin) return false;
   return (l.jours || []).includes(isoDay(s));
@@ -715,6 +726,7 @@ const posoClaire = (l) => [MOMENTS.filter(([k]) => Number(l[k])).map(([k, t]) =>
 
 function ordreLigne(l) {
   if (!l.actif) return 9;
+  if (suspensionEnCours(l)) return 8.5;
   if (l.gere_patient) return 8;
   if (l.hors_pilulier) return 6;
   if (!totalJour(l)) return 7;
@@ -743,13 +755,15 @@ function carteLigne(l) {
   const ouvert = S.ouverts.has(l.id);
   const poso = totalJour(l) ? `<div class="poso">${MOMENTS.map(([k, t]) => `<div class="${Number(l[k]) ? '' : 'zero'}"><span>${t}</span><b>${Number(l[k]) ? q(l[k]) : '–'}</b></div>`).join('')}</div>` : '';
   const particulier = [!quotidien(l) ? `<b>${esc(joursTexte(l))}</b>` : '', l.gere_patient ? 'géré par le patient' : l.hors_pilulier ? 'hors pilulier' : ''].filter(Boolean).join(' · ');
-  return `<article class="med ${l.actif ? '' : 'arrete'} ${ouvert ? 'ouvert' : ''}" data-action="details-ligne" data-id="${l.id}">
+  const susp = suspensionVisible(l) ? `<p class="suspension ${suspensionEnCours(l) ? '' : 'a-venir'}">⏸ ${esc(texteSuspension(l))}</p>` : '';
+  return `<article class="med ${l.actif ? '' : 'arrete'} ${suspensionEnCours(l) ? 'suspendu' : ''} ${ouvert ? 'ouvert' : ''}" data-action="details-ligne" data-id="${l.id}">
     <div class="med-tete">
       <div><strong>${esc(l.medicament)}</strong> ${l.dosage ? `<span class="dosage">${esc(l.dosage)}</span>` : ''}
       ${moleculeDe(l) ? `<div class="molecule">${esc(moleculeDe(l))}</div>` : ''}
       ${particulier ? `<div class="sous">${particulier}</div>` : ''}</div>
       <span class="chevron">›</span>
     </div>
+    ${susp}
     ${poso}
     ${l.si_besoin ? `<p class="info">Si besoin : ${esc(l.si_besoin)}</p>` : ''}
     ${l.consignes ? `<p class="info">${esc(l.consignes)}</p>` : ''}
@@ -759,6 +773,7 @@ function carteLigne(l) {
       ${ord ? `<p class="sous">Ordonnance du ${fmt(ord.date_prescription)}${ord.prescripteur ? ` · ${esc(ord.prescripteur)}` : ''}</p>` : ''}
       <div class="med-liens">
         <button class="btn petit primaire" data-action="editer-ligne" data-id="${l.id}">Modifier</button>
+        ${l.actif ? (suspensionVisible(l) ? `<button class="btn petit" data-action="lever-suspension" data-id="${l.id}">Lever la suspension</button>` : `<button class="btn petit" data-action="suspendre-ligne" data-id="${l.id}">Suspendre</button>`) : ''}
         <button class="lien petit" data-action="historique-ligne" data-id="${l.id}">Historique</button>
         ${l.cis ? `<a class="lien petit" href="${lienFicheOfficielle(l.cis)}" target="_blank" rel="noopener">Fiche officielle ↗</a>
         <button class="lien petit" data-action="equivalents" data-cis="${esc(l.cis)}">Génériques</button>` : ''}
@@ -852,7 +867,8 @@ const LIB = {
   ordonnance_id: 'ordonnance liée', nom: 'nom', prenom: 'prénom', date_naissance: 'date de naissance', statut: 'statut',
   statut_depuis: 'statut depuis', jour_preparation: 'jour du pilulier', lieu_preparation: 'lieu', medecin: 'médecin',
   pharmacie: 'pharmacie', pharmacie_id: 'pharmacie', envoyee_a: 'envoyée à', envoyee_par: 'envoyée par', envoyee_via: 'envoyée par', sms: 'portable SMS', allergies: 'allergies', date_prescription: 'date', prescripteur: 'prescripteur', photo_path: 'photo', pages_sup: 'pages',
-  remarque: 'remarque', archivee: 'archivée'
+  remarque: 'remarque', archivee: 'archivée',
+  suspendu_du: 'suspendu du', suspendu_au: "suspendu jusqu'au", motif_suspension: 'motif de suspension'
 };
 function valeur(k, v) {
   if (v === null || v === undefined || v === '') return '∅';
@@ -882,6 +898,8 @@ function decrireJournal(j) {
     if (j.action === 'DELETE') return `${qui} a supprimé ${n}`;
     if (j.avant?.statut_validation === 'a_valider' && j.apres?.statut_validation === 'valide') return `${qui} a validé ${n}`;
     if (j.avant?.actif && !j.apres?.actif) return `${qui} a arrêté ${n}`;
+    if (!j.avant?.suspendu_du && j.apres?.suspendu_du) return `${qui} a suspendu ${n} du ${fmt(j.apres.suspendu_du)} ${j.apres.suspendu_au ? `au ${fmt(j.apres.suspendu_au)}` : "jusqu'à nouvel ordre"}${j.apres.motif_suspension ? ` (${j.apres.motif_suspension})` : ''}`;
+    if (j.avant?.suspendu_du && !j.apres?.suspendu_du && j.apres?.actif) return `${qui} a levé la suspension de ${n}`;
     return `${qui} a modifié ${n} : ${differences(j.avant, j.apres) || 'détails'}`;
   }
   if (j.table_nom === 'patients') {
@@ -929,15 +947,20 @@ function calculPilulier(p, debut, nb) {
   actives.forEach((l) => {
     if (l.date_fin && l.date_fin >= debut && l.date_fin < fin) evenements.push(`${nomLigne(l)} : dernière prise le ${fmtCourt(l.date_fin)}`);
     if (l.date_debut && l.date_debut > debut && l.date_debut <= fin) evenements.push(`${nomLigne(l)} : première prise le ${fmtCourt(l.date_debut)}`);
+    if (l.suspendu_du && l.suspendu_du <= fin && (!l.suspendu_au || l.suspendu_au >= debut)) {
+      const du = l.suspendu_du > debut ? `à partir du ${fmtCourt(l.suspendu_du)}` : '';
+      const au = !l.suspendu_au ? "jusqu'à nouvel ordre" : l.suspendu_au < fin ? `jusqu'au ${fmtCourt(l.suspendu_au)} inclus, reprise le ${fmtCourt(addDays(l.suspendu_au, 1))}` : `jusqu'au ${fmt(l.suspendu_au)}`;
+      evenements.push(`⏸ ${nomLigne(l)} suspendu ${[du, au].filter(Boolean).join(' ')} : ne pas mettre dans le pilulier ces jours-là${l.motif_suspension ? ` (${l.motif_suspension})` : ''}`);
+    }
   });
   const limite = Date.now() - 14 * 86400e3;
   const recents = toutes.filter((l) => l.modifie_le && new Date(l.modifie_le).getTime() >= limite)
     .sort((a, b) => b.modifie_le.localeCompare(a.modifie_le));
   return {
     dates, fin, cases, moments, totaux, evenements, recents, nonConcernees,
-    siBesoin: actives.filter((l) => l.si_besoin && !l.gere_patient),
-    hors: actives.filter((l) => l.hors_pilulier && !l.si_besoin && !l.gere_patient),
-    patient: actives.filter((l) => l.gere_patient)
+    siBesoin: actives.filter((l) => l.si_besoin && !l.gere_patient && !suspensionEnCours(l)),
+    hors: actives.filter((l) => l.hors_pilulier && !l.si_besoin && !l.gere_patient && !suspensionEnCours(l)),
+    patient: actives.filter((l) => l.gere_patient && !suspensionEnCours(l))
   };
 }
 
@@ -981,7 +1004,7 @@ function vuePreparation(id) {
 
   const alertes = [];
   if (p.statut !== 'actif') alertes.push(`<div class="bandeau rouge">Patient ${STATUTS[p.statut].toLowerCase()}${p.statut_depuis ? ` depuis le ${fmt(p.statut_depuis)}` : ''} : vérifier avant de préparer.</div>`);
-  c.recents.forEach((l) => alertes.push(`<div class="bandeau bleu">Changement du ${fmt(localDate(l.modifie_le))} : <b>${esc(nomLigne(l))}</b> ${verbeLigne(l)}${l.actif ? ` (${MOMENTS.map(([k]) => q(l[k])).join(' · ')})` : ''}</div>`));
+  c.recents.forEach((l) => alertes.push(`<div class="bandeau bleu">Changement du ${fmt(localDate(l.modifie_le))} : <b>${esc(nomLigne(l))}</b> ${verbeLigne(l)}${l.actif && verbeLigne(l) !== 'suspendu' ? ` (${MOMENTS.map(([k]) => q(l[k])).join(' · ')})` : ''}</div>`));
   ech.forEach(({ o }) => { const e = echeanceTexte(o.date_fin); alertes.push(`<div class="bandeau ${e.c}">Ordonnance ${esc(o.prescripteur || '')} ${e.t} (fin le ${fmt(o.date_fin)}).</div>`); });
   if (p.allergies) alertes.push(`<div class="bandeau rouge">Allergies : ${esc(p.allergies)}</div>`);
   if (p.consignes) alertes.push(`<div class="bandeau bleu">${esc(p.consignes)}</div>`);
@@ -1036,7 +1059,7 @@ function vuePreparation(id) {
       <h2>Hors pilulier</h2>
       ${c.siBesoin.map((l) => `<p class="info"><b>${esc(nomLigne(l))}</b> si besoin : ${esc(l.si_besoin)}</p>`).join('')}
       ${c.hors.map((l) => `<p class="info"><b>${esc(nomLigne(l))}</b> géré à part${totalJour(l) ? ` (${MOMENTS.filter(([k]) => Number(l[k])).map(([k, t]) => `${t.toLowerCase()} ${q(l[k])}`).join(', ')})` : ''}</p>`).join('')}
-      ${c.nonConcernees.map((l) => `<p class="info sous"><b>${esc(nomLigne(l))}</b> : pas de prise sur cette période (${esc(joursTexte(l))})</p>`).join('')}
+      ${c.nonConcernees.map((l) => `<p class="info sous"><b>${esc(nomLigne(l))}</b> : ${suspensionVisible(l) ? esc(texteSuspension(l)) : `pas de prise sur cette période (${esc(joursTexte(l))})`}</p>`).join('')}
     </section>` : ''}
     ${c.patient.length ? `<section class="carte">
       <h2>Géré par le patient</h2>
@@ -1071,15 +1094,27 @@ function totauxPlan(ls) {
 }
 const totalParJour = (g) => `${g.cases.reduce((t, x) => t + x.n, 0)} par jour`;
 
+// Données du plan de prise, communes à l'écran et au PDF
+function donneesPlan(id) {
+  const p = patientById(id);
+  const actives = lignesDe(id).filter((l) => l.actif).sort((a, b) => ordreLigne(a) - ordreLigne(b));
+  const suspendues = actives.filter(suspensionEnCours);
+  const ls = actives.filter((l) => !l.gere_patient && !suspensionEnCours(l));
+  const parPatient = actives.filter((l) => l.gere_patient && !suspensionEnCours(l));
+  const totaux = totauxPlan(ls);
+  const remarques = (l) => [!quotidien(l) ? joursTexte(l) : '', l.si_besoin ? `Si besoin : ${l.si_besoin}` : '', l.consignes || '',
+    l.date_fin ? `Jusqu'au ${fmt(l.date_fin)}` : '', l.hors_pilulier ? 'Hors pilulier' : '', suspensionAVenir(l) ? texteSuspension(l) : ''].filter(Boolean);
+  const noteTotaux = totaux.length ? `Total = nombre de comprimés et gélules à prendre à ce moment${totaux.some((g) => g.cases.some((x) => x.coupes.length)) ? ' (un comprimé coupé compte pour 1)' : ''}. Les sachets, ampoules et autres formes ne sont pas comptés.` : '';
+  return { p, ls, parPatient, suspendues, totaux, remarques, noteTotaux, auteur: S.moi.nom, edite: today() };
+}
+
 function vuePlan(id) {
   const p = patientById(id);
   if (!p) return vueFiche(id);
-  const actives = lignesDe(id).filter((l) => l.actif).sort((a, b) => ordreLigne(a) - ordreLigne(b));
-  const ls = actives.filter((l) => !l.gere_patient);
-  const parPatient = actives.filter((l) => l.gere_patient);
-  const totaux = totauxPlan(ls);
+  prechargerPdf();
+  const { ls, parPatient, suspendues, totaux, remarques, noteTotaux } = donneesPlan(id);
   const corps = `
-    <div class="plan-outils"><button class="btn primaire" data-action="imprimer">Imprimer ou enregistrer en PDF</button></div>
+    <div class="plan-outils"><button class="btn primaire" data-action="pdf-plan" data-id="${id}">Envoyer ou enregistrer le PDF</button></div>
     <article class="plan">
       <header>
         <div><h2>Plan de prise</h2><p>${esc(CONFIG.CABINET)}</p></div>
@@ -1092,7 +1127,7 @@ function vuePlan(id) {
         <tbody>${ls.map((l) => `<tr>
           <td><b>${esc(l.medicament)}</b> ${esc(l.dosage || '')}<br><small>${moleculeDe(l) ? `<i>${esc(moleculeDe(l))}</i> · ` : ''}${esc(l.forme || '')}</small></td>
           ${MOMENTS.map(([k]) => `<td class="c">${Number(l[k]) ? q(l[k]) : ''}</td>`).join('')}
-          <td><small>${[!quotidien(l) ? joursTexte(l) : '', l.si_besoin ? `Si besoin : ${l.si_besoin}` : '', l.consignes || '', l.date_fin ? `Jusqu'au ${fmt(l.date_fin)}` : '', l.hors_pilulier ? 'Hors pilulier' : ''].filter(Boolean).map(esc).join('<br>')}</small></td>
+          <td><small>${remarques(l).map(esc).join('<br>')}</small></td>
         </tr>`).join('')}</tbody>
         ${totaux.length ? `<tfoot>${totaux.map((g) => `<tr class="plan-total">
           <th>${esc(g.libelle)}</th>
@@ -1100,7 +1135,11 @@ function vuePlan(id) {
           <td><small>${totalParJour(g)}</small></td>
         </tr>`).join('')}</tfoot>` : ''}
       </table>
-      ${totaux.length ? `<p class="plan-note">Total = nombre de comprimés et gélules à prendre à ce moment${totaux.some((g) => g.cases.some((x) => x.coupes.length)) ? ' (un comprimé coupé compte pour 1)' : ''}. Les sachets, ampoules et autres formes ne sont pas comptés.</p>` : ''}
+      ${noteTotaux ? `<p class="plan-note">${esc(noteTotaux)}</p>` : ''}
+      ${suspendues.length ? `<div class="pense-bete suspendus">
+        <h3>Traitements suspendus : ne pas prendre</h3>
+        <ul>${suspendues.map((l) => `<li><b>${esc(l.medicament)}</b> ${esc(l.dosage || '')} : ${esc(texteSuspension(l).replace(/^Suspendu /, ''))}</li>`).join('')}</ul>
+      </div>` : ''}
       ${parPatient.length ? `<div class="pense-bete">
         <h3>Pense-bête : traitements gérés par le patient</h3>
         <p class="plan-note">Ne sont pas dans le pilulier ni dans les totaux.</p>
@@ -1110,6 +1149,135 @@ function vuePlan(id) {
       <footer>Document établi par ${esc(S.moi.nom)} à partir des ordonnances en cours. En cas de doute, contacter le cabinet infirmier.</footer>
     </article>`;
   return { titre: 'Plan de prise', retour: `#/patient/${id}`, corps, nav: false, classe: 'page-plan', actions: iconeOrdo(id) };
+}
+
+// ---------------------------------------------------------------------
+// PDF du plan de prise
+// window.print() ne fait rien dans l'appli installée sur l'écran d'accueil de l'iPhone :
+// on fabrique un vrai fichier PDF, puis on ouvre la feuille de partage (Mail, Messages,
+// Enregistrer dans Fichiers, Imprimer…). Sur ordinateur : téléchargement.
+// ---------------------------------------------------------------------
+const JSPDF = ['/js/vendor/jspdf/jspdf.umd.min.js', '/js/vendor/jspdf/jspdf.plugin.autotable.min.js'];
+let chargementPdf = null;
+function prechargerPdf() {
+  if (chargementPdf) return chargementPdf;
+  const charger = (src) => new Promise((ok, ko) => {
+    const sc = document.createElement('script');
+    sc.src = src; sc.onload = ok;
+    sc.onerror = () => ko(new Error('Module PDF introuvable : vérifie la connexion'));
+    document.head.appendChild(sc);
+  });
+  chargementPdf = charger(JSPDF[0]).then(() => charger(JSPDF[1]))
+    .then(() => { if (!window.jspdf.jsPDF.API.autoTable) window.applyPlugin?.(window.jspdf.jsPDF); }).catch((e) => { chargementPdf = null; throw e; });
+  return chargementPdf;
+}
+// Les polices standard du PDF ne connaissent que l'alphabet latin (accents, ½ ¼ ¾ compris)
+const txtPdf = (t) => String(t ?? '').replace(/μ/g, 'µ').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[⅓⅔]/g, (c) => (c === '⅓' ? '1/3' : '2/3'))
+  .replace(/[^\n\x20-\x7E -ÿ€–—…•œŒŠšŽžŸ]/g, '');
+
+function fabriquerPdfPlan(id) {
+  const d = donneesPlan(id);
+  const { p } = d;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const L = 210, M = 14;
+  const ACCENT = [38, 99, 140], ROUGE = [180, 35, 35], GRIS = [95, 95, 95];
+  let y = 18;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...ACCENT);
+  doc.text('Plan de prise', M, y);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...GRIS);
+  doc.text(txtPdf(CONFIG.CABINET), M, y + 6);
+  doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+  doc.text(txtPdf(nomPatient(p)), L - M, y, { align: 'right' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
+  doc.text([p.date_naissance ? `Né(e) le ${fmt(p.date_naissance)}` : '', `Édité le ${fmt(d.edite)}`].filter(Boolean).map(txtPdf), L - M, y + 5.5, { align: 'right' });
+  y += 14;
+  doc.setDrawColor(...ACCENT); doc.setLineWidth(0.6); doc.line(M, y, L - M, y);
+  y += 6;
+  const paragraphe = (texte, { couleur = [0, 0, 0], gras = false, taille = 10 } = {}) => {
+    doc.setFont('helvetica', gras ? 'bold' : 'normal'); doc.setFontSize(taille); doc.setTextColor(...couleur);
+    const lignes = doc.splitTextToSize(txtPdf(texte), L - 2 * M);
+    if (y + lignes.length * taille * 0.42 > 285) { doc.addPage(); y = 18; }
+    doc.text(lignes, M, y);
+    y += lignes.length * taille * 0.42 + 2;
+  };
+  if (p.allergies) paragraphe(`Allergies : ${p.allergies}`, { couleur: ROUGE, gras: true });
+
+  const sousTitre = (l) => [moleculeDe(l), l.forme].filter(Boolean).join(' · ');
+  // Nom en gras ; la ligne vide réserve la place de la molécule et de la forme, écrites en petit gris ensuite
+  const corps = d.ls.map((l) => [
+    txtPdf(`${l.medicament}${l.dosage ? ' ' + l.dosage : ''}${sousTitre(l) ? '\n ' : ''}`),
+    ...MOMENTS.map(([k]) => (Number(l[k]) ? q(l[k]) : '')),
+    txtPdf(d.remarques(l).join('\n'))
+  ]);
+  const pied = d.totaux.map((g) => [txtPdf(g.libelle), ...g.cases.map((x) => `${x.n || '–'}${x.coupes.length ? `\ndont ${x.coupes.join(' + ')}` : ''}`), totalParJour(g)]);
+  doc.autoTable({
+    startY: y, margin: { left: M, right: M },
+    head: [['Médicament', 'Matin', 'Midi', 'Soir', 'Nuit', 'Remarques']],
+    body: corps.length ? corps : [[{ content: 'Aucun médicament dans le pilulier.', colSpan: 6 }]],
+    foot: pied.length ? pied : undefined, showFoot: 'lastPage',
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
+    headStyles: { fillColor: ACCENT, textColor: 255, fontStyle: 'bold', halign: 'center' },
+    footStyles: { fillColor: [232, 240, 246], textColor: 20, fontStyle: 'bold', halign: 'center' },
+    columnStyles: { 0: { cellWidth: 62, halign: 'left' }, 1: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 2: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' },
+      3: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 4: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 5: { halign: 'left', fontSize: 8.5 } },
+    didParseCell: (h) => {
+      if (h.section === 'head' && (h.column.index === 0 || h.column.index === 5)) h.cell.styles.halign = 'left';
+      if (h.section === 'body' && h.column.index === 0 && d.ls.length) h.cell.styles.fontStyle = 'bold';
+      if (h.section === 'foot' && h.column.index === 0) h.cell.styles.halign = 'left';
+      if (h.section === 'foot' && h.column.index === 5) { h.cell.styles.fontStyle = 'normal'; h.cell.styles.fontSize = 8.5; }
+    },
+    didDrawCell: (h) => {
+      if (h.section !== 'body' || h.column.index !== 0 || !d.ls.length) return;
+      const st = sousTitre(d.ls[h.row.index]);
+      if (!st) return;
+      doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(...GRIS);
+      const t = doc.splitTextToSize(txtPdf(st), h.cell.width - 4)[0];
+      doc.text(t, h.cell.x + 2, h.cell.y + h.cell.height - 2.4);
+      doc.setTextColor(20);
+    }
+  });
+  y = doc.lastAutoTable.finalY + 5;
+  if (d.noteTotaux) paragraphe(d.noteTotaux, { couleur: GRIS, taille: 8.5 });
+  if (d.suspendues.length) {
+    y += 2; paragraphe('Traitements suspendus : ne pas prendre', { gras: true, couleur: ROUGE, taille: 11 });
+    d.suspendues.forEach((l) => paragraphe(`• ${nomLigne(l)} : ${texteSuspension(l).replace(/^Suspendu /, '')}`, { taille: 9.5 }));
+  }
+  if (d.parPatient.length) {
+    y += 2; paragraphe('Pense-bête : traitements gérés par le patient', { gras: true, couleur: ACCENT, taille: 11 });
+    paragraphe('Ne sont pas dans le pilulier ni dans les totaux.', { couleur: GRIS, taille: 8.5 });
+    d.parPatient.forEach((l) => paragraphe(`• ${nomLigne(l)}${l.forme ? ` (${l.forme})` : ''}${posoClaire(l) ? ` : ${posoClaire(l)}` : ''}${l.consignes ? ` · ${l.consignes}` : ''}`, { taille: 9.5 }));
+  }
+  if (p.consignes) { y += 2; paragraphe(`Consignes : ${p.consignes}`, { taille: 10 }); }
+  const n = doc.getNumberOfPages();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GRIS);
+    doc.text(txtPdf(`Document établi par ${d.auteur} à partir des ordonnances en cours. En cas de doute, contacter le cabinet infirmier.`), M, 290);
+    if (n > 1) doc.text(`${i}/${n}`, L - M, 290, { align: 'right' });
+  }
+  const nom = `Plan de prise ${nomPatient(p)} ${d.edite}.pdf`.replace(/[\\/:*?"<>|]/g, '');
+  return new File([doc.output('blob')], nom, { type: 'application/pdf' });
+}
+
+async function partagerFichier(file) {
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name.replace(/\.pdf$/, '') }); return true; }
+    catch (e) { if (e.name === 'AbortError') return true; if (e.name !== 'NotAllowedError') throw e; return false; }
+  }
+  const url = URL.createObjectURL(file);
+  const a = Object.assign(document.createElement('a'), { href: url, download: file.name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
+}
+
+async function envoyerPdfPlan(id) {
+  if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…'); await prechargerPdf(); }
+  const file = fabriquerPdfPlan(id);
+  if (await partagerFichier(file)) return;
+  // L'iPhone refuse parfois la feuille de partage si le geste est trop ancien : on redemande un toucher
+  S.pdfPret = file;
+  ouvrirSheet('PDF prêt', `<p class="aide">${esc(file.name)}</p><button class="btn primaire large" data-action="partager-pdf-pret">Envoyer ou enregistrer</button>`);
 }
 
 // ---------------------------------------------------------------------
@@ -1335,9 +1503,28 @@ function formLigne(patientId, l = null) {
       <label class="interrupteur"><input type="checkbox" name="gere_patient" ${x.gere_patient ? 'checked' : ''}><span><b>Géré par le patient</b> (inhalateur, insuline…) : hors pilulier et hors total, rappelé en pense-bête sur le plan de prise</span></label>
       <label class="interrupteur"><input type="checkbox" name="hors_pilulier" ${x.hors_pilulier ? 'checked' : ''}><span>Hors pilulier, donné par nous (gouttes, injection…)</span></label>
       <button class="btn primaire large" type="submit">${l ? '✓ Valider le changement' : 'Ajouter le médicament'}</button>
+      ${l && l.actif ? (suspensionVisible(l)
+    ? `<p class="suspension">⏸ ${esc(texteSuspension(l))}</p><button class="btn large" type="button" data-action="lever-suspension" data-id="${l.id}">Lever la suspension</button>`
+    : `<button class="btn large" type="button" data-action="suspendre-ligne" data-id="${l.id}">Suspendre provisoirement</button>`) : ''}
       ${l && l.actif ? `<button class="btn large" type="button" data-action="arreter-ligne" data-id="${l.id}">Arrêter ce traitement</button>` : ''}
       ${l && !l.actif ? `<button class="btn large" type="button" data-action="reprendre-ligne" data-id="${l.id}">Reprendre ce traitement</button>` : ''}
       ${l ? `<button class="btn danger large" type="button" data-action="supprimer-ligne" data-id="${l.id}">Supprimer (erreur de saisie)</button>` : ''}
+    </form>`);
+}
+
+function formSuspension(l) {
+  ouvrirSheet(`Suspendre · ${nomLigne(l)}`, `
+    <form data-form="suspension" data-id="${l.id}">
+      <p class="aide">Le médicament reste sur la fiche mais sort du pilulier et du plan de prise pendant la suspension. Il revient tout seul à la date de reprise.</p>
+      <div class="deux">
+        <label>Suspendu à partir du *<input name="suspendu_du" type="date" required value="${esc(l.suspendu_du || today())}"></label>
+        <label>Jusqu'au (inclus)<input name="suspendu_au" type="date" value="${esc(l.suspendu_au)}"></label>
+      </div>
+      <div class="raccourcis-duree">${[3, 7, 14, 30].map((n) => `<button class="chip-btn" type="button" data-action="duree-suspension" data-n="${n}">${n} jours</button>`).join('')}</div>
+      <p class="sous">Sans date de fin : suspendu jusqu'à ce que quelqu'un lève la suspension.</p>
+      <label>Motif<input name="motif_suspension" value="${esc(l.motif_suspension)}" placeholder="ex. hospitalisation, avis du médecin, bilan sanguin" list="dl-motifs"></label>
+      ${datalist('dl-motifs', ['Avis du médecin', 'Hospitalisation', 'En attente de bilan', 'Effet indésirable', 'Rupture à la pharmacie', ...S.lignes.map((x) => x.motif_suspension)])}
+      <button class="btn primaire large" type="submit">Suspendre</button>
     </form>`);
 }
 
@@ -2152,8 +2339,20 @@ const ACTIONS = {
     await api.saveLigne({ id: l.id, actif: false, date_fin: l.date_fin && l.date_fin < today() ? l.date_fin : today() });
     toast('Traitement arrêté'); S.garderScroll = true; await rafraichir();
   },
+  'suspendre-ligne': (d) => formSuspension(S.lignes.find((x) => x.id === d.id)),
+  'duree-suspension': (d, el) => {
+    const f = el.closest('form');
+    const du = f.suspendu_du.value || today();
+    f.suspendu_au.value = addDays(du, Number(d.n) - 1);
+  },
+  'lever-suspension': async (d) => {
+    const l = S.lignes.find((x) => x.id === d.id);
+    if (!confirm(`Lever la suspension de ${nomLigne(l)} ? Il reprend dès aujourd'hui dans le pilulier.`)) return;
+    await api.saveLigne({ id: l.id, suspendu_du: null, suspendu_au: null, motif_suspension: null });
+    fermerSheet(); toast('Suspension levée'); S.garderScroll = true; await rafraichir();
+  },
   'reprendre-ligne': async (d) => {
-    await api.saveLigne({ id: d.id, actif: true, date_fin: null });
+    await api.saveLigne({ id: d.id, actif: true, date_fin: null, suspendu_du: null, suspendu_au: null, motif_suspension: null });
     toast('Traitement repris'); S.garderScroll = true; await rafraichir();
   },
   'supprimer-ligne': async (d) => {
@@ -2278,6 +2477,8 @@ const ACTIONS = {
     $(`[name=p${S.ocr.props.length - 1}_medicament]`)?.focus();
   },
   imprimer: () => window.print(),
+  'pdf-plan': (d) => envoyerPdfPlan(d.id),
+  'partager-pdf-pret': async () => { if (S.pdfPret && await partagerFichier(S.pdfPret)) fermerSheet(); },
   'verrou-on': async () => { await activerVerrou(); toast('Verrou Face ID activé'); render(); },
   'verrou-off': () => { localStorage.removeItem(CLE_VERROU); toast('Verrou désactivé'); render(); },
   deverrouiller: async () => {
@@ -2289,7 +2490,7 @@ const ACTIONS = {
 
 // Actions possibles sans réseau (consultation)
 const LECTURE_SEULE = new Set(['defiler', 'fermer-sheet', 'rafraichir', 'filtre', 'details-ligne', 'voir-ordonnance', 'fermer-visio', 'visio-choix',
-  'visio-agrandir', 'voir-photo', 'imprimer', 'deverrouiller', 'deconnexion']);
+  'visio-agrandir', 'voir-photo', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'deverrouiller', 'deconnexion']);
 document.addEventListener('click', async (e) => {
   const lien = e.target.closest('a[href]');
   if (lien && !lien.dataset.action) return;
@@ -2349,6 +2550,14 @@ const FORMS = {
     toast('Fiche enregistrée');
     await rafraichir();
     if (!p.id) location.hash = `#/patient/${r.id}`;
+  },
+  async suspension(f) {
+    const du = val(f, 'suspendu_du'), au = val(f, 'suspendu_au');
+    if (!du) throw new Error('Indique la date de début de la suspension');
+    if (au && au < du) throw new Error('La date de fin est avant la date de début');
+    if (au && au < today()) throw new Error('Cette période est déjà passée');
+    await api.saveLigne({ id: f.dataset.id, suspendu_du: du, suspendu_au: au, motif_suspension: val(f, 'motif_suspension') });
+    fermerSheet(); toast(du > today() ? `Suspension prévue à partir du ${fmt(du)}` : 'Traitement suspendu'); S.garderScroll = true; await rafraichir();
   },
   async ligne(f) {
     const jours = $$('input[name=jours]:checked', f).map((c) => Number(c.value));
