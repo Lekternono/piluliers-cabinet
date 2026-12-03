@@ -222,7 +222,45 @@ export function analyserOrdonnance(texte) {
 const MOTS_NB = { un: '1', une: '1', deux: '2', trois: '3', quatre: '4', demi: '0.5' };
 const MOMENT = { matin: 'matin', midi: 'midi', soir: 'soir', coucher: 'coucher', nuit: 'coucher' };
 
+// Fréquence lue sur l'ordonnance : « 1 fois par semaine », « le lundi », « 1 ampoule par mois »…
+// Renvoie freq = 'semaine' (jourSemaine 1-7 ou null) ou 'mois', sinon null (= chaque jour)
+const JOURS_SEM = { lundi: 1, mardi: 2, mercredi: 3, jeudi: 4, vendredi: 5, samedi: 6, dimanche: 7 };
+export function analyserFrequence(brut) {
+  const t = normaliser(brut).replace(/\b(une?)\b/g, '1');
+  const res = { freq: null, jourSemaine: null, jourMois: null };
+  if (/\b(?:par|chaque|tous les|toutes les)\s*mois\b|\/\s*mois\b|\bmensuel(?:le)?(?:ment)?\b/.test(t)) {
+    res.freq = 'mois';
+    const j = t.match(/\ble\s*(\d{1,2})(?:er)?\s*(?:de\s*)?chaque\s*mois/);
+    if (j && Number(j[1]) >= 1 && Number(j[1]) <= 31) res.jourMois = Number(j[1]);
+    return res;
+  }
+  const jour = t.match(/\b(?:le|les|chaque|tous les)\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)s?\b/);
+  if (/\b(?:par|chaque|toutes les)\s*semaine\b|\/\s*semaine\b|\/\s*sem\b|\bhebdo(?:madaire)?(?:ment)?\b/.test(t) || jour) {
+    res.freq = 'semaine';
+    if (jour) res.jourSemaine = JOURS_SEM[jour[1]];
+  }
+  return res;
+}
+
 export function analyserPosologie(brut) {
+  const res = analyserPosologieJour(brut);
+  const fr = analyserFrequence(brut);
+  if (!fr.freq) return res;
+  Object.assign(res, fr);
+  // « 1 comprimé par semaine » sans moment : la prise est mise le matin, à vérifier
+  if (!MOMENTS_CLES.some((k) => res[k])) {
+    const t = normaliser(brut).replace(/\b(une?)\b/g, '1').replace(/(\d+),(\d+)/g, '$1.$2');
+    const m = t.match(/(\d+(?:\.\d+)?)\s*(?:cp|comprimes?|gelules?|sachets?|capsules?|ampoules?|injections?|doses?|stylos?|seringues?|fois)\b/);
+    const qte = m && Number(m[1]) <= 6 ? Number(m[1]) : 1;
+    res.matin = m && /fois/.test(m[0]) ? 1 : qte;
+    res.aPreciser = false;
+    res.momentDevine = true;
+  }
+  return res;
+}
+const MOMENTS_CLES = ['matin', 'midi', 'soir', 'coucher'];
+
+function analyserPosologieJour(brut) {
   const res = { matin: 0, midi: 0, soir: 0, coucher: 0, si_besoin: null, aPreciser: false };
   let t = normaliser(brut)
     .replace(/½/g, ' 0.5 ')

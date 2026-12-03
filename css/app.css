@@ -220,6 +220,9 @@ legend { font-size: 14px; color: var(--doux); margin-bottom: 4px; padding: 0; }
 .poso-saisie label { margin: 0; font-size: 12px; text-align: center; }
 .poso-saisie select { text-align: center; text-align-last: center; padding: 10px 4px; background-image: none; font-size: 18px; font-weight: 600; }
 .jours-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.frequence-chips { margin-bottom: 8px; }
+.freq-bloc[hidden] { display: none !important; }
+.freq-bloc .sous { display: block; margin-top: 4px; }
 .chip { margin: 0; }
 .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .chip span { display: block; padding: 7px 10px; border-radius: 999px; border: 1px solid var(--trait); color: var(--texte); font-size: 14px; }

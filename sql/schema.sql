@@ -399,3 +399,8 @@ alter table public.lignes add column if not exists suspendu_au date;
 alter table public.lignes add column if not exists motif_suspension text;
 alter table public.lignes add constraint lignes_suspension_dates check (suspendu_au is null or suspendu_du is null or suspendu_au >= suspendu_du);
 -- lignes_controle() compare aussi (suspendu_du, suspendu_au, motif_suspension) pour dater et signer le changement.
+
+-- Prise 1 fois par mois (migration lignes_prise_mensuelle, 03/12/2026) : jour_mois (1 à 31, 31 = dernier jour
+-- si le mois est plus court). Null = prise selon les jours de la semaine (jours ; un seul jour = 1 fois par semaine).
+alter table public.lignes add column if not exists jour_mois smallint check (jour_mois between 1 and 31);
+-- lignes_controle() compare aussi jour_mois pour dater et signer le changement.

@@ -26,7 +26,7 @@ export function createDemoApi() {
       avant: avant ? clone(avant) : null, apres: apres ? clone(apres) : null
     });
   }
-  const CHAMPS_LIGNE = ['medicament', 'dosage', 'forme', 'matin', 'midi', 'soir', 'coucher', 'si_besoin', 'jours',
+  const CHAMPS_LIGNE = ['medicament', 'dosage', 'forme', 'matin', 'midi', 'soir', 'coucher', 'si_besoin', 'jours', 'jour_mois',
     'date_debut', 'date_fin', 'consignes', 'hors_pilulier', 'gere_patient', 'actif', 'ordonnance_id', 'suspendu_du', 'suspendu_au', 'motif_suspension'];
 
   return {
@@ -217,7 +217,7 @@ function seed() {
   const L = (p, o, medicament, dosage, forme, poso, extra) => ({
     id: uid(), patient_id: p.id, ordonnance_id: o.id, medicament, dosage, forme,
     matin: poso[0], midi: poso[1], soir: poso[2], coucher: poso[3], si_besoin: null,
-    jours: [1, 2, 3, 4, 5, 6, 7], date_debut: null, date_fin: null, consignes: null, hors_pilulier: false, gere_patient: false, actif: true,
+    jours: [1, 2, 3, 4, 5, 6, 7], jour_mois: null, date_debut: null, date_fin: null, consignes: null, hors_pilulier: false, gere_patient: false, actif: true,
     statut_validation: 'valide', modifie_par: JULIE, modifie_le: ilYa(400), valide_par: MARC, valide_le: ilYa(390),
     created_at: ilYa(400), ...extra
   });
@@ -231,11 +231,12 @@ function seed() {
     L(p2, o2, 'Amlodipine', '5 mg', 'comprimé', [1, 0, 0, 0]),
     L(p2, o2, 'Atorvastatine', '20 mg', 'comprimé', [0, 0, 1, 0]),
     L(p2, o2, 'Lantus', '100 UI/ml', 'injection', [0, 0, 0, 0], { si_besoin: '18 UI le soir, adaptée par le patient', gere_patient: true }),
-    L(p2, o2, 'Vitamine D3', '100 000 UI', 'ampoule', [1, 0, 0, 0], { jours: [isoDay(new Date())], consignes: 'Une ampoule par mois, le jour indiqué' }),
+    L(p2, o2, 'Vitamine D3', '100 000 UI', 'ampoule', [1, 0, 0, 0], { jour_mois: new Date().getDate(), consignes: 'Une ampoule par mois' }),
     L(p3, o3, 'Donépézil', '10 mg', 'comprimé', [0, 0, 0, 1]),
     L(p3, o3, 'Seresta', '10 mg', 'comprimé', [0, 0, 0.5, 0], { modifie_par: MARC, modifie_le: ilYa(20), valide_par: MARC, valide_le: ilYa(20) }),
     L(p3, o3, 'Inexium', '20 mg', 'comprimé', [1, 0, 0, 0], { date_fin: jour(3), consignes: 'Arrêt prévu en fin de cure' }),
     L(p4, o4, 'Eliquis', '2,5 mg', 'comprimé', [1, 0, 1, 0]),
+    L(p4, o4, 'Alendronate', '70 mg', 'comprimé', [1, 0, 0, 0], { jours: [1], consignes: 'À jeun avec un grand verre d\'eau, rester assis 30 min' }),
     L(p5, o5, 'Ramipril', '5 mg', 'gélule', [1, 0, 0, 0]),
     L(p5, o5, 'Mianserine', '10 mg', 'comprimé', [0, 0, 0, 1]),
     L(p5, o5, 'Calcium Vitamine D3', '500 mg/400 UI', 'comprimé', [0, 1, 0, 0])

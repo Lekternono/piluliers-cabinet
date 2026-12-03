@@ -63,8 +63,18 @@ const nomPatient = (p) => (p ? `${p.nom.toUpperCase()} ${p.prenom}` : 'Patient s
 const nomMembre = (id) => (id ? S.membres.get(id) || 'Membre retiré' : 'Système');
 const nomLigne = (l) => `${l.medicament}${l.dosage ? ' ' + l.dosage : ''}`;
 const unite = (l, n = 1) => { const u = UNITES[l.forme] || ''; return u === 'sachet' && n > 1 ? 'sachets' : u; };
-const quotidien = (l) => (l.jours || []).length === 7;
-const joursTexte = (l) => (quotidien(l) ? 'tous les jours' : (l.jours || []).slice().sort().map((j) => JABR[j]).join(' '));
+// Fréquence : chaque jour, certains jours de la semaine, 1 fois par semaine (un seul jour coché) ou 1 fois par mois (jour_mois)
+const mensuel = (l) => !!Number(l.jour_mois);
+const hebdo = (l) => !mensuel(l) && (l.jours || []).length === 1;
+const quotidien = (l) => !mensuel(l) && (l.jours || []).length === 7;
+const texteJourMois = (n) => `le ${n === 1 ? '1er' : n}${n > 28 ? ' (dernier jour si le mois est plus court)' : ''}`;
+const joursTexte = (l) => (mensuel(l) ? `1 fois par mois, ${texteJourMois(Number(l.jour_mois))}`
+  : quotidien(l) ? 'tous les jours'
+  : hebdo(l) ? `1 fois par semaine, le ${JOURS[l.jours[0]].toLowerCase()}`
+  : (l.jours || []).slice().sort().map((j) => JABR[j]).join(' '));
+const dernierJourMois = (s) => { const d = parse(s); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); };
+// Mensuel : le jour indiqué, ou le dernier jour du mois s'il est plus court (31 → 30 avril, 28/29 février)
+const jourDuMois = (l, s) => parse(s).getDate() === Math.min(Number(l.jour_mois), dernierJourMois(s));
 const totalJour = (l) => MOMENTS.reduce((s, [k]) => s + (Number(l[k]) || 0), 0);
 const verbeLigne = (l) => (!l.actif ? 'arrêté' : l.suspendu_du && (!l.suspendu_au || l.suspendu_au >= ymd(new Date())) ? 'suspendu' : l.created_at && l.modifie_le && Math.abs(new Date(l.modifie_le) - new Date(l.created_at)) < 10000 ? 'ajouté' : 'modifié');
 
@@ -83,6 +93,7 @@ function actifLe(l, s) {
   if (suspendueLe(l, s)) return false;
   if (l.date_debut && s < l.date_debut) return false;
   if (l.date_fin && s > l.date_fin) return false;
+  if (mensuel(l)) return jourDuMois(l, s);
   return (l.jours || []).includes(isoDay(s));
 }
 
@@ -863,7 +874,7 @@ function vueFiche(id) {
 // ---------------------------------------------------------------------
 const LIB = {
   medicament: 'médicament', dosage: 'dosage', forme: 'forme', matin: 'matin', midi: 'midi', soir: 'soir', coucher: 'nuit',
-  si_besoin: 'si besoin', jours: 'jours', date_debut: 'début', date_fin: 'fin', consignes: 'consignes', hors_pilulier: 'hors pilulier', gere_patient: 'géré par le patient',
+  si_besoin: 'si besoin', jours: 'jours', jour_mois: 'jour du mois', date_debut: 'début', date_fin: 'fin', consignes: 'consignes', hors_pilulier: 'hors pilulier', gere_patient: 'géré par le patient',
   ordonnance_id: 'ordonnance liée', nom: 'nom', prenom: 'prénom', date_naissance: 'date de naissance', statut: 'statut',
   statut_depuis: 'statut depuis', jour_preparation: 'jour du pilulier', lieu_preparation: 'lieu', medecin: 'médecin',
   pharmacie: 'pharmacie', pharmacie_id: 'pharmacie', envoyee_a: 'envoyée à', envoyee_par: 'envoyée par', envoyee_via: 'envoyée par', sms: 'portable SMS', allergies: 'allergies', date_prescription: 'date', prescripteur: 'prescripteur', photo_path: 'photo', pages_sup: 'pages',
@@ -874,6 +885,7 @@ function valeur(k, v) {
   if (v === null || v === undefined || v === '') return '∅';
   if (['matin', 'midi', 'soir', 'coucher'].includes(k)) return q(v);
   if (k === 'jours') return v.length === 7 ? 'tous' : v.slice().sort().map((j) => JABR[j]).join(' ');
+  if (k === 'jour_mois') return `1 fois par mois, ${texteJourMois(Number(v))}`;
   if (typeof v === 'boolean') return v ? 'oui' : 'non';
   if (k === 'statut') return STATUTS[v] || v;
   if (k === 'jour_preparation') return JOURS[v] || v;
@@ -1073,7 +1085,7 @@ function vuePreparation(id) {
 // ---------------------------------------------------------------------
 // Total des prises par moment (en nombre de comprimés à sortir, ½ = 1), regroupé par jours identiques
 function totauxPlan(ls) {
-  const comptees = ls.filter((l) => !l.hors_pilulier && !l.gere_patient && totalJour(l) > 0 && compte(l));
+  const comptees = ls.filter((l) => !l.hors_pilulier && !l.gere_patient && totalJour(l) > 0 && compte(l) && !mensuel(l));
   if (!comptees.length) return [];
   const groupes = new Map();
   for (let d = 1; d <= 7; d++) {
@@ -1104,7 +1116,7 @@ function donneesPlan(id) {
   const totaux = totauxPlan(ls);
   const remarques = (l) => [!quotidien(l) ? joursTexte(l) : '', l.si_besoin ? `Si besoin : ${l.si_besoin}` : '', l.consignes || '',
     l.date_fin ? `Jusqu'au ${fmt(l.date_fin)}` : '', l.hors_pilulier ? 'Hors pilulier' : '', suspensionAVenir(l) ? texteSuspension(l) : ''].filter(Boolean);
-  const noteTotaux = totaux.length ? `Total = nombre de comprimés et gélules à prendre à ce moment${totaux.some((g) => g.cases.some((x) => x.coupes.length)) ? ' (un comprimé coupé compte pour 1)' : ''}. Les sachets, ampoules et autres formes ne sont pas comptés.` : '';
+  const noteTotaux = totaux.length ? `Total = nombre de comprimés et gélules à prendre à ce moment${totaux.some((g) => g.cases.some((x) => x.coupes.length)) ? ' (un comprimé coupé compte pour 1)' : ''}. Les sachets, ampoules et autres formes ne sont pas comptés.${ls.some((l) => mensuel(l) && !l.hors_pilulier && totalJour(l) > 0 && compte(l)) ? ' Les prises 1 fois par mois ne sont pas comptées : voir les remarques.' : ''}` : '';
   return { p, ls, parPatient, suspendues, totaux, remarques, noteTotaux, auteur: S.moi.nom, edite: today() };
 }
 
@@ -1469,6 +1481,54 @@ function datalist(id, valeurs) {
   return `<datalist id="${id}">${uniques.map((v) => `<option value="${esc(v)}"></option>`).join('')}</datalist>`;
 }
 
+// Saisie de la fréquence : chaque jour, certains jours, 1 fois par semaine, 1 fois par mois
+function frequenceDe(l) {
+  if (mensuel(l)) return 'mois';
+  if (quotidien(l)) return 'jour';
+  return hebdo(l) ? 'semaine' : 'jours';
+}
+function champsFrequence(x) {
+  const fr = frequenceDe(x);
+  const ref = x.date_debut || today();
+  const jourSemaine = hebdo(x) ? x.jours[0] : isoDay(ref);
+  const jourMois = Number(x.jour_mois) || parse(ref).getDate();
+  const choix = [['jour', 'Chaque jour'], ['jours', 'Certains jours'], ['semaine', '1 fois / semaine'], ['mois', '1 fois / mois']];
+  return `<fieldset class="jours-saisie"><legend>Fréquence</legend>
+    <div class="jours-chips frequence-chips">${choix.map(([v, t]) => `<label class="chip"><input type="radio" name="frequence" value="${v}" ${v === fr ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+    <div class="freq-bloc" data-freq="jours" ${fr === 'jours' ? '' : 'hidden'}>
+      <div class="jours-chips">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<label class="chip"><input type="checkbox" name="jours" value="${d}" ${(x.jours || []).includes(d) && fr === 'jours' ? 'checked' : ''}><span>${JABR[d]}</span></label>`).join('')}</div>
+    </div>
+    <label class="freq-bloc" data-freq="semaine" ${fr === 'semaine' ? '' : 'hidden'}>Jour de la semaine<select name="jour_semaine">${[1, 2, 3, 4, 5, 6, 7].map((d) => opt(d, JOURS[d], jourSemaine)).join('')}</select></label>
+    <label class="freq-bloc" data-freq="mois" ${fr === 'mois' ? '' : 'hidden'}>Jour du mois<select name="jour_mois">${Array.from({ length: 31 }, (_, i) => i + 1).map((d) => opt(d, d === 1 ? 'le 1er' : `le ${d}`, jourMois)).join('')}</select>
+      <span class="sous">29, 30 ou 31 : donné le dernier jour des mois plus courts.</span></label>
+  </fieldset>`;
+}
+function lireFrequence(f) {
+  const fr = f.querySelector('input[name=frequence]:checked')?.value || 'jour';
+  if (fr === 'mois') return { jours: [1, 2, 3, 4, 5, 6, 7], jour_mois: Number(val(f, 'jour_mois')) };
+  if (fr === 'semaine') return { jours: [Number(val(f, 'jour_semaine'))], jour_mois: null };
+  if (fr === 'jour') return { jours: [1, 2, 3, 4, 5, 6, 7], jour_mois: null };
+  const jours = $$('input[name=jours]:checked', f).map((c) => Number(c.value));
+  if (!jours.length) throw new Error('Coche au moins un jour de prise');
+  return { jours, jour_mois: null };
+}
+
+// Lecture d'ordonnance : fréquence codée 'jour', 's1'…'s7' (1 fois par semaine), 'm1'…'m31' (1 fois par mois),
+// 'garder' (médicament déjà en cours sur certains jours : on ne touche pas à ses jours)
+const codeFrequence = (l) => (mensuel(l) ? `m${Number(l.jour_mois)}` : quotidien(l) ? 'jour' : hebdo(l) ? `s${l.jours[0]}` : 'garder');
+function champsCode(c) {
+  if (c === 'garder') return {};
+  if (c?.[0] === 's') return { jours: [Number(c.slice(1))], jour_mois: null };
+  if (c?.[0] === 'm') return { jours: [1, 2, 3, 4, 5, 6, 7], jour_mois: Number(c.slice(1)) };
+  return { jours: [1, 2, 3, 4, 5, 6, 7], jour_mois: null };
+}
+const texteCode = (c, m) => (c === 'garder' ? (m ? joursTexte(m) : '') : c === 'jour' ? '' : joursTexte({ matin: 0, ...champsCode(c) }));
+function codeLu(x) {
+  if (x.freq === 'mois') return `m${x.jourMois || parse(today()).getDate()}`;
+  if (x.freq === 'semaine') return `s${x.jourSemaine || isoDay(today())}`;
+  return null;
+}
+
 function formLigne(patientId, l = null) {
   const x = l || { jours: [1, 2, 3, 4, 5, 6, 7], matin: 0, midi: 0, soir: 0, coucher: 0, forme: 'comprimé', date_debut: today() };
   const ords = ordonnancesDe(patientId).filter((o) => !o.archivee || o.id === x.ordonnance_id);
@@ -1490,9 +1550,7 @@ function formLigne(patientId, l = null) {
       <fieldset class="poso-saisie"><legend>Posologie (nombre par prise)</legend>
         ${MOMENTS.map(([k, t]) => `<label>${t}<select name="${k}">${DOSES.map((d) => opt(d, d ? q(d) : '0', Number(x[k]) || 0)).join('')}</select></label>`).join('')}
       </fieldset>
-      <fieldset class="jours-saisie"><legend>Jours de prise</legend>
-        <div class="jours-chips">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<label class="chip"><input type="checkbox" name="jours" value="${d}" ${(x.jours || []).includes(d) ? 'checked' : ''}><span>${JABR[d]}</span></label>`).join('')}</div>
-      </fieldset>
+      ${champsFrequence(x)}
       <label>Si besoin<input name="si_besoin" value="${esc(x.si_besoin)}" placeholder="ex. si douleur, 3 par jour maximum"></label>
       <div class="deux">
         <label>Début<input name="date_debut" type="date" value="${esc(x.date_debut)}"></label>
@@ -1646,17 +1704,21 @@ function comparer(props, patientId) {
   const actives = patientId ? lignesDe(patientId).filter((l) => l.actif) : [];
   const pris = new Set();
   for (const x of props) {
-    if (x.manuel) { x.statut = 'nouveau'; x.match = null; continue; }
+    if (x.manuel) { x.statut = 'nouveau'; x.match = null; x.code = x.code && x.code !== 'garder' ? x.code : 'jour'; continue; }
+    const lu = x.code || codeLu(x);
     const m = actives.find((l) => !pris.has(l.id) && ((x.cis && l.cis === x.cis) || cleMed(l.medicament, l.dosage) === cleMed(x.medicament, x.dosage)));
     x.match = m ? m.id : null;
-    if (!m) { x.statut = 'nouveau'; x.on = true; continue; }
+    if (!m) { x.statut = 'nouveau'; x.on = true; x.code = lu && lu !== 'garder' ? lu : 'jour'; continue; }
     pris.add(m.id);
-    x.avant = posoTexte(m);
+    const actuel = codeFrequence(m);
+    x.code = lu || (actuel === 'jour' ? 'jour' : 'garder');
+    const memeFrequence = x.code === 'garder' || x.code === actuel;
+    x.avant = [posoTexte(m), quotidien(m) ? '' : joursTexte(m)].filter(Boolean).join(' ');
     if (x.aPreciser && !totalJour(x)) {
       MOMENTS.forEach(([k]) => { x[k] = Number(m[k]); });
       x.si_besoin = x.si_besoin || m.si_besoin;
       x.statut = 'non-lu'; x.on = false;
-    } else if (MOMENTS.every(([k]) => Number(m[k]) === Number(x[k])) && !!m.si_besoin === !!x.si_besoin) {
+    } else if (memeFrequence && MOMENTS.every(([k]) => Number(m[k]) === Number(x[k])) && !!m.si_besoin === !!x.si_besoin) {
       x.statut = 'identique'; x.on = false;
     } else {
       x.statut = 'modifie'; x.on = true;
@@ -1667,13 +1729,29 @@ function comparer(props, patientId) {
 
 function etiquetteStatut(x) {
   if (x.statut === 'identique') return badge('déjà en cours, identique', 'gris');
-  if (x.statut === 'modifie') return badge(`posologie changée : ${x.avant} → ${posoTexte(x)}`, 'orange');
+  if (x.statut === 'modifie') return badge(`posologie changée : ${x.avant} → ${[posoTexte(x), texteCode(x.code, S.lignes.find((l) => l.id === x.match))].filter(Boolean).join(' ')}`, 'orange');
   if (x.statut === 'non-lu') return badge(`posologie non lue : actuelle reprise (${x.avant})`, 'orange');
   return badge('nouveau', 'bleu');
 }
 
 // Coché d'office : déjà géré par le patient dans la fiche, ou inhalateur
 const gerePatientParDefaut = (x) => x.patient ?? (S.lignes.find((l) => l.id === x.match)?.gere_patient || /inhal/i.test(`${x.forme || ''} ${x.source || ''}`));
+
+function selectFrequenceOcr(x, i) {
+  const m = x.match ? S.lignes.find((l) => l.id === x.match) : null;
+  const code = x.code || 'jour';
+  const options = [
+    ...(m && codeFrequence(m) === 'garder' ? [opt('garder', `Comme actuellement (${joursTexte(m)})`, code)] : []),
+    opt('jour', 'Chaque jour', code),
+    ...[1, 2, 3, 4, 5, 6, 7].map((d) => opt(`s${d}`, `1 fois par semaine, le ${JOURS[d].toLowerCase()}`, code)),
+    ...Array.from({ length: 31 }, (_, k) => k + 1).map((d) => opt(`m${d}`, `1 fois par mois, ${d === 1 ? 'le 1er' : `le ${d}`}`, code))
+  ];
+  const lu = x.freq === 'semaine' && !x.jourSemaine ? 'Lu « 1 fois par semaine » sans jour : vérifie le jour choisi.'
+    : x.freq === 'mois' && !x.jourMois ? 'Lu « 1 fois par mois » sans date : vérifie le jour choisi.' : '';
+  const moment = x.momentDevine ? 'Moment de prise non lu : mis le matin, à vérifier.' : '';
+  return `<label>Fréquence<select name="p${i}_code">${options.join('')}</select></label>
+    ${lu || moment ? `<p class="sous txt-orange">${[lu, moment].filter(Boolean).join(' ')}</p>` : ''}`;
+}
 
 function carteProposition(x, i) {
   return `<div class="proposition ${x.on ? '' : 'off'}" data-i="${i}">
@@ -1686,6 +1764,7 @@ function carteProposition(x, i) {
     </div>
     <div class="suggestions" data-pour="${i}"></div>
     <div class="poso-saisie">${MOMENTS.map(([k, t]) => `<label>${t}<select name="p${i}_${k}">${DOSES.map((d) => opt(d, d ? q(d) : '0', Number(x[k]) || 0)).join('')}</select></label>`).join('')}</div>
+    ${selectFrequenceOcr(x, i)}
     <div class="deux">
       <label>Forme<select name="p${i}_forme">${FORMES.map((f) => opt(f, f, x.forme)).join('')}</select></label>
       <label>Si besoin<input name="p${i}_si_besoin" value="${esc(x.si_besoin)}"></label>
@@ -1702,7 +1781,7 @@ function lirePropositions(f) {
     return {
       ...x, on: f.elements[`p${i}_on`]?.checked ?? false, medicament: v('medicament'), dosage: v('dosage'), forme: v('forme'),
       matin: Number(v('matin')), midi: Number(v('midi')), soir: Number(v('soir')), coucher: Number(v('coucher')),
-      si_besoin: v('si_besoin') || null, cis: v('cis') || null, patient: f.elements[`p${i}_patient`]?.checked ?? false
+      si_besoin: v('si_besoin') || null, cis: v('cis') || null, code: v('code') || x.code || 'jour', patient: f.elements[`p${i}_patient`]?.checked ?? false
     };
   });
 }
@@ -1748,7 +1827,7 @@ async function appliquerPropositions(f, patientId, ordonnanceId) {
   const props = S.ocr ? lirePropositions(f).filter((x) => x.on) : [];
   const arrets = $$('input[name^=arret_]:checked', f).map((c) => c.name.slice(6));
   for (const x of props) {
-    const poso = { matin: x.matin, midi: x.midi, soir: x.soir, coucher: x.coucher, si_besoin: x.si_besoin };
+    const poso = { matin: x.matin, midi: x.midi, soir: x.soir, coucher: x.coucher, si_besoin: x.si_besoin, ...champsCode(x.match ? x.code : x.code === 'garder' ? 'jour' : x.code) };
     const hors = !totalJour(x) && !!x.si_besoin;
     if (x.match) {
       const l = S.lignes.find((y) => y.id === x.match);
@@ -1756,7 +1835,7 @@ async function appliquerPropositions(f, patientId, ordonnanceId) {
     } else {
       await api.saveLigne({
         patient_id: patientId, ordonnance_id: ordonnanceId, medicament: x.medicament, dosage: x.dosage || null, forme: x.forme,
-        ...poso, cis: x.cis, jours: [1, 2, 3, 4, 5, 6, 7], date_debut: today(), hors_pilulier: hors, gere_patient: !!x.patient
+        jours: [1, 2, 3, 4, 5, 6, 7], ...poso, cis: x.cis, date_debut: today(), hors_pilulier: hors, gere_patient: !!x.patient
       });
     }
   }
@@ -2560,13 +2639,12 @@ const FORMS = {
     fermerSheet(); toast(du > today() ? `Suspension prévue à partir du ${fmt(du)}` : 'Traitement suspendu'); S.garderScroll = true; await rafraichir();
   },
   async ligne(f) {
-    const jours = $$('input[name=jours]:checked', f).map((c) => Number(c.value));
-    if (!jours.length) throw new Error('Coche au moins un jour de prise');
+    const { jours, jour_mois } = lireFrequence(f);
     const l = {
       id: f.dataset.id || undefined, patient_id: f.dataset.patient,
       medicament: val(f, 'medicament'), dosage: val(f, 'dosage'), forme: val(f, 'forme'),
       matin: Number(val(f, 'matin')), midi: Number(val(f, 'midi')), soir: Number(val(f, 'soir')), coucher: Number(val(f, 'coucher')),
-      jours, si_besoin: val(f, 'si_besoin'), date_debut: val(f, 'date_debut'), date_fin: val(f, 'date_fin'),
+      jours, jour_mois, si_besoin: val(f, 'si_besoin'), date_debut: val(f, 'date_debut'), date_fin: val(f, 'date_fin'),
       ordonnance_id: val(f, 'ordonnance_id'), consignes: val(f, 'consignes'), hors_pilulier: f.hors_pilulier.checked,
       gere_patient: f.gere_patient.checked, cis: val(f, 'cis')
     };
@@ -2793,6 +2871,7 @@ document.addEventListener('change', (e) => {
   }
   if (/^p\d+_on$/.test(t.name || '') || /^arret_/.test(t.name || '')) majBoutonOrdo();
   if (t.id === 'envoi-pharmacie') majAdresseEnvoi();
+  if (t.name === 'frequence') $$('.freq-bloc', t.form).forEach((b) => { b.hidden = b.dataset.freq !== t.value; });
   if (t.id === 'scan-patient' && S.scan) {
     const f = t.form;
     S.ocr.props = lirePropositions(f);
