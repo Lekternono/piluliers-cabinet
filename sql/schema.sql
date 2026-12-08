@@ -404,3 +404,20 @@ alter table public.lignes add constraint lignes_suspension_dates check (suspendu
 -- si le mois est plus court). Null = prise selon les jours de la semaine (jours ; un seul jour = 1 fois par semaine).
 alter table public.lignes add column if not exists jour_mois smallint check (jour_mois between 1 and 31);
 -- lignes_controle() compare aussi jour_mois pour dater et signer le changement.
+
+-- ---------------------------------------------------------------------
+-- Décembre 2026 (migration notes_et_courriers_sortie)
+-- note_pharmacie : texte ajouté au message de chaque envoi d'ordonnance du patient
+-- delivrances.note : note visible par tout le cabinet (ordo à régulariser, ordo sécurisée…)
+-- courriers : courriers de sortie scannés (pages dans le stockage « documents », dossier courriers/<patient>)
+-- ---------------------------------------------------------------------
+alter table public.patients add column if not exists note_pharmacie text;
+alter table public.delivrances add column if not exists note text;
+create table if not exists public.courriers (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid not null references public.patients(id) on delete cascade,
+  date_courrier date not null, etablissement text, remarque text,
+  pages text[] not null default '{}',
+  created_at timestamptz not null default now(), created_by uuid default auth.uid()
+);
+-- RLS membres (courriers_membres), journal (journal_courriers), temps réel

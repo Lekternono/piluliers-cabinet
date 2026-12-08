@@ -307,6 +307,12 @@ legend { font-size: 14px; color: var(--doux); margin-bottom: 4px; padding: 0; }
 .plan tfoot th { text-align: left; font-size: 13px; }
 .plan tfoot .coupe { display: block; font-size: 10.5px; font-weight: 600; color: #555; line-height: 1.2; }
 .plan-note { font-size: 12px; color: #555; }
+.plan tr.plan-separation th { background: #f0f0f0; color: #555; text-align: left; font-size: 12px; border-top: 2px solid #111; }
+.plan tr.hors td.c { color: #444; }
+.note-partagee { display: block; margin-top: 4px; padding: 6px 8px; border-radius: 8px; background: var(--orange-clair); color: var(--orange); font-size: 13.5px; font-weight: 600; white-space: pre-line; }
+.ligne-compacte .note-partagee, .ligne-tdb .note-partagee { font-size: 12.5px; padding: 3px 6px; }
+.liens-note { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.suggestions-note { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 10px; }
 .plan footer { font-size: 11px; color: #555; border-top: 1px solid #ccc; padding-top: 8px; margin-top: 14px; }
 
 @media print {

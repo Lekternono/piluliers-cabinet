@@ -114,7 +114,7 @@ let api = null;
 const S = {
   configure: !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_KEY),
   user: null, moi: null, membres: new Map(),
-  patients: [], lignes: [], ordonnances: [], pharmacies: [],
+  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [],
   fiche: null, prep: {}, photos: new Map(), pagesForm: null, visio: null,
   sauvegarde: { quand: null, par: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
   filtre: 'actifs', recherche: '', authMode: 'connexion', authMessage: '',
@@ -131,6 +131,9 @@ const pagesDe = (o) => [o?.photo_path, ...(o?.pages_sup || [])].filter(Boolean);
 const ordosScannees = (id) => ordonnancesDe(id).filter((o) => pagesDe(o).length)
   .sort((a, b) => (a.archivee - b.archivee) || String(b.date_prescription).localeCompare(String(a.date_prescription)));
 const pharmacieById = (id) => S.pharmacies.find((x) => x.id === id);
+// Courriers de sortie (hospitalisation, consultation…) : le plus récent en tête
+const courriersDe = (id) => (S.courriers || []).filter((c) => c.patient_id === id)
+  .sort((a, b) => String(b.date_courrier).localeCompare(String(a.date_courrier)) || String(b.created_at).localeCompare(String(a.created_at)));
 const optionsPharmacies = (sel) => opt('', 'Aucune', sel) + S.pharmacies.filter((x) => x.actif || x.id === sel).map((x) => opt(x.id, x.nom, sel)).join('');
 
 // =====================================================================
@@ -170,7 +173,7 @@ function sauverCopie() {
   try {
     localStorage.setItem(CLE_COPIE, JSON.stringify({
       quand: Date.now(), user: S.user, moi: S.moi, membres: [...S.membres.entries()],
-      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances,
+      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers,
       molecules: [...S.molecules.entries()], cisDeduit: [...S.cisDeduit.entries()]
     }));
   } catch { /* mémoire du téléphone pleine : on garde la copie précédente */ }
@@ -180,7 +183,7 @@ function lireCopie() {
 }
 function appliquerCopie(c) {
   S.membres = new Map(c.membres || []);
-  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [] });
+  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [] });
   S.molecules = new Map(c.molecules || []); S.cisDeduit = new Map(c.cisDeduit || []);
   S.horsLigne = c.quand;
 }
@@ -242,11 +245,11 @@ async function connecte(user) {
 
 async function charger({ silencieux = false } = {}) {
   try {
-    const [membres, patients, lignes, ordonnances, pharmacies, delivrances] = await Promise.all([
-      api.membres(), api.patients(), api.lignes(), api.ordonnances(), api.pharmacies(), api.delivrances().catch(() => [])
+    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers] = await Promise.all([
+      api.membres(), api.patients(), api.lignes(), api.ordonnances(), api.pharmacies(), api.delivrances().catch(() => []), api.courriers().catch(() => [])
     ]);
     S.membres = new Map(membres.map((m) => [m.user_id, m.nom]));
-    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances });
+    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers });
     S.chargeLe = Date.now();
     S.horsLigne = null;
     api.etatSauvegarde().then((x) => { S.sauvegarde = x || S.sauvegarde; }).catch(() => {});
@@ -543,6 +546,8 @@ function majChoixEnvoi(f) {
     <span>${fmt(o.date_prescription)}${o.prescripteur ? ` · ${esc(o.prescripteur)}` : ''}${o.archivee ? ' · archivée' : ''}${o.envoyee_le ? `<br><small class="txt-orange">déjà envoyée ${texteEnvoi(o)}</small>` : ''}</span></label>`).join('')}</fieldset>` : '';
 }
 
+const NOTES_RAPIDES = ['Ordo à régulariser', 'Ordo sécurisée tramadol', 'Manque un médicament', 'Ordo recto verso'];
+const noteDelivrance = (d) => (d?.note ? `<span class="note-partagee">📝 ${esc(d.note)}</span>` : '');
 function formRecuperation(patientId) {
   const actifs = S.patients.filter((p) => p.statut !== 'arrete').sort((a, b) => nomPatient(a).localeCompare(nomPatient(b)));
   const d0 = patientId ? derniereDelivrance(patientId) : null;
@@ -555,6 +560,8 @@ function formRecuperation(patientId) {
       </fieldset>
       <label>Récupérés le<input type="date" name="date_retrait" value="${today()}" max="${today()}"></label>
       <p class="aide" id="fin-prevue"></p>
+      <label>Note (visible par tout le cabinet)<textarea name="note" rows="2" placeholder="ex. ordonnance à régulariser">${esc(d0?.note || '')}</textarea></label>
+      <div class="suggestions-note">${NOTES_RAPIDES.map((t) => `<button type="button" class="filtre" data-action="note-rapide" data-texte="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       <button class="btn primaire large" type="submit">Lancer le décompte</button>
     </form>`);
   majFinPrevue();
@@ -583,7 +590,10 @@ function donneesTdb() {
     changes: actifs.filter((p) => changementsRecents(p.id).length)
       .sort((a, b) => String(changementsRecents(b.id).map((l) => l.modifie_le).sort().pop()).localeCompare(String(changementsRecents(a.id).map((l) => l.modifie_le).sort().pop()))),
     pause: S.patients.filter((p) => p.statut === 'hospitalise' || p.statut === 'suspendu'),
-    recup: aRecuperer(7)
+    recup: aRecuperer(7),
+    // Notes laissées sur le dernier retrait de médicaments (ordo à régulariser, ordo sécurisée…)
+    notes: S.patients.filter((p) => p.statut !== 'arrete').map((p) => ({ p, d: derniereDelivrance(p.id) })).filter(({ d }) => d?.note)
+      .sort((a, b) => nomPatient(a.p).localeCompare(nomPatient(b.p), 'fr'))
   };
 }
 const APERCU = 3; // lignes montrées par rubrique sur le tableau de bord
@@ -635,10 +645,14 @@ function vueAccueil() {
     : vide("Fins d'ordonnance", `rien dans les 3 semaines${t.sansFin.length ? ` · <a href="#/tableau/fins">${t.sansFin.length} sans date de fin</a>` : ''}`);
 
   const compactRecup = ({ p, d }) => `<button class="ligne-compacte" data-action="recuperation" data-patient="${p.id}">
-    <span><strong>${esc(nomPatient(p))}</strong><small>${d.duree_mois} mois du ${fmt(d.date_retrait).slice(0, 5)}${ordoFinitAvantRetrait(p.id) ? ' · <b class="txt-rouge">ordonnance échue au retrait</b>' : ''}</small></span>${badge(texteStock(d).replace(/ \(.*\)/, ''), couleurStock(d))}</button>`;
+    <span><strong>${esc(nomPatient(p))}</strong><small>${d.duree_mois} mois du ${fmt(d.date_retrait).slice(0, 5)}${ordoFinitAvantRetrait(p.id) ? ' · <b class="txt-rouge">ordonnance échue au retrait</b>' : ''}</small>${noteDelivrance(d)}</span>${badge(texteStock(d).replace(/ \(.*\)/, ''), couleurStock(d))}</button>`;
   html += t.recup.length
     ? tuile('recup', 'Médicaments à récupérer', t.recup.length, t.recup.some(({ d }) => ecart(today(), d.date_fin) < 0), t.recup.slice(0, APERCU).map(compactRecup).join(''), toutVoir('recup', t.recup.length))
     : vide('Pharmacie', 'aucun traitement à récupérer cette semaine');
+
+  const compactNote = ({ p, d }) => `<a class="ligne-compacte" href="#/patient/${p.id}">
+    <span><strong>${esc(nomPatient(p))}</strong>${noteDelivrance(d)}</span><span class="chevron">›</span></a>`;
+  if (t.notes.length) html += tuile('notes', 'Notes en cours', t.notes.length, false, t.notes.slice(0, APERCU).map(compactNote).join(''), toutVoir('notes', t.notes.length));
 
   html += t.changes.length
     ? tuile('changes', 'Traitements changés (7 j)', t.changes.length, false, t.changes.slice(0, APERCU).map(compactChange).join(''), toutVoir('changes', t.changes.length))
@@ -686,7 +700,14 @@ function vueTableau(rub) {
     titre = 'Médicaments à récupérer';
     corps = `<section class="carte"><p class="aide">Traitements récupérés à la pharmacie qui se terminent dans les 7 jours. Touche un patient quand les nouveaux médicaments sont récupérés : le décompte repart.</p>
       ${t.recup.length ? t.recup.map(({ p, d }) => `<button class="ligne-compacte" data-action="recuperation" data-patient="${p.id}">
-        <span><strong>${esc(nomPatient(p))}</strong><small>${d.duree_mois} mois du ${fmt(d.date_retrait).slice(0, 5)}${ordoFinitAvantRetrait(p.id) ? ' · <b class="txt-rouge">ordonnance échue au retrait</b>' : ''}</small></span>${badge(texteStock(d).replace(/ \(.*\)/, ''), couleurStock(d))}</button>`).join('') : '<p class="vide">Rien à récupérer cette semaine.</p>'}
+        <span><strong>${esc(nomPatient(p))}</strong><small>${d.duree_mois} mois du ${fmt(d.date_retrait).slice(0, 5)}${ordoFinitAvantRetrait(p.id) ? ' · <b class="txt-rouge">ordonnance échue au retrait</b>' : ''}</small>${noteDelivrance(d)}</span>${badge(texteStock(d).replace(/ \(.*\)/, ''), couleurStock(d))}</button>`).join('') : '<p class="vide">Rien à récupérer cette semaine.</p>'}
+    </section>`;
+  } else if (rub === 'notes') {
+    titre = 'Notes en cours';
+    corps = `<section class="carte"><p class="aide">Notes laissées en notant des médicaments récupérés. Touche une note pour la modifier ou l'effacer quand c'est réglé.</p>
+      ${t.notes.length ? t.notes.map(({ p, d }) => `<div class="ligne-tdb">
+        <a href="#/patient/${p.id}"><strong>${esc(nomPatient(p))}</strong>${noteDelivrance(d)}</a>
+        <div class="actions-tdb"><button class="btn petit" data-action="note-delivrance" data-id="${d.id}">Modifier</button></div></div>`).join('') : '<p class="vide">Aucune note en cours.</p>'}
     </section>`;
   } else if (rub === 'changes') {
     titre = 'Traitements changés';
@@ -735,13 +756,18 @@ function vuePatients() {
 // Posologie en clair : « matin 1, soir 2 » (ou le « si besoin »)
 const posoClaire = (l) => [MOMENTS.filter(([k]) => Number(l[k])).map(([k, t]) => `${t.toLowerCase()} ${q(l[k])}`).join(', '), l.si_besoin ? `si besoin : ${l.si_besoin}` : ''].filter(Boolean).join(' · ');
 
+// Va dans le pilulier : comprimé ou gélule, avec une posologie, ni hors pilulier ni géré par le patient
+const dansPilulier = (l) => compte(l) && !l.hors_pilulier && !l.gere_patient && totalJour(l) > 0;
+// Ordre d'affichage : d'abord ce qui va dans le pilulier (par premier moment de prise), puis les comprimés
+// hors pilulier ou « si besoin », puis les autres formes (sachets, injections…), enfin ce que gère le patient
 function ordreLigne(l) {
   if (!l.actif) return 9;
   if (suspensionEnCours(l)) return 8.5;
   if (l.gere_patient) return 8;
-  if (l.hors_pilulier) return 6;
-  if (!totalJour(l)) return 7;
-  return MOMENTS.findIndex(([k]) => Number(l[k]) > 0);
+  const premier = Math.max(0, MOMENTS.findIndex(([k]) => Number(l[k]) > 0)) / 10;
+  if (dansPilulier(l)) return premier;
+  if (compte(l)) return totalJour(l) ? 4 + premier : 5;
+  return totalJour(l) ? 6 + premier : 7;
 }
 
 function derniereModif(l) {
@@ -816,11 +842,12 @@ function vueFiche(id) {
       <p class="sous">${p.date_naissance ? `Né(e) le ${fmt(p.date_naissance)} · ${age(p.date_naissance)}` : 'Date de naissance non renseignée'}</p>
       ${info('Pilulier', p.lieu_preparation === 'domicile' ? 'préparé à domicile' : 'préparé au cabinet')}
       ${(() => { const d = derniereDelivrance(p.id); return `<div class="info-ligne"><span>Médicaments</span><b>${d
-        ? `<span class="txt-${couleurStock(d)}">${esc(texteStock(d))}</span><br><small class="sous">${d.duree_mois} mois récupérés le ${fmt(d.date_retrait).slice(0, 5)}${d.par ? ` par ${esc(quiEst(d.par))}` : ''}</small><br><button class="lien petit" data-action="recuperation" data-patient="${p.id}">Nouveaux médicaments récupérés</button>`
+        ? `<span class="txt-${couleurStock(d)}">${esc(texteStock(d))}</span><br><small class="sous">${d.duree_mois} mois récupérés le ${fmt(d.date_retrait).slice(0, 5)}${d.par ? ` par ${esc(quiEst(d.par))}` : ''}</small>${noteDelivrance(d)}<span class="liens-note"><button class="lien petit" data-action="recuperation" data-patient="${p.id}">Nouveaux médicaments récupérés</button><button class="lien petit" data-action="note-delivrance" data-id="${d.id}">${d.note ? 'Modifier la note' : 'Ajouter une note'}</button></span>`
         : `<button class="lien petit" data-action="recuperation" data-patient="${p.id}">Noter un retrait à la pharmacie</button>`}</b></div>`; })()}
       ${p.statut !== 'actif' && p.statut_depuis ? info('Statut', `${STATUTS[p.statut]} depuis le ${fmt(p.statut_depuis)}`, 'rouge') : ''}
       ${info('Allergies', p.allergies, 'rouge')}
       ${info('Consignes', p.consignes, 'orange')}
+      ${info('Note pharmacie', p.note_pharmacie, 'orange')}
       ${info('Médecin', p.medecin)}
       ${pharmacieById(p.pharmacie_id) ? (() => { const ph = pharmacieById(p.pharmacie_id); return `<div class="info-ligne"><span>Pharmacie</span><b>${esc(ph.nom)}${ph.telephone ? ` · <a href="tel:${esc(ph.telephone.replace(/\s/g, ''))}">${esc(ph.telephone)}</a>` : ''}${ph.email ? '' : ' · <span class="txt-orange">e-mail à renseigner</span>'}</b></div>`; })() : info('Pharmacie', p.pharmacie)}
       <div class="actions-patient">
@@ -858,6 +885,8 @@ function vueFiche(id) {
           ${e && ecart(today(), o.date_fin) <= 21 ? badge(e.t, e.c) : ''}
         </div>`; }).join('') : '<p class="vide">Aucune ordonnance rangée. Touche « Ranger le papier » et photographie l\'ordonnance.</p>'}
     </section>
+
+    ${sectionCourriers(id)}
 
     ${arretees.length ? `<details class="carte"><summary><h2>Traitements arrêtés (${arretees.length})</h2></summary>${arretees.map(carteLigne).join('')}</details>` : ''}
 
@@ -925,6 +954,12 @@ function decrireJournal(j) {
     if (j.action === 'DELETE') return `${qui} a supprimé ${n}`;
     if (j.apres?.envoyee_le && j.apres.envoyee_le !== j.avant?.envoyee_le) return `${qui} a envoyé ${n} à ${pharmacieById(j.apres.envoyee_a)?.nom || 'la pharmacie'}${j.apres.envoyee_via === 'sms' ? ' par SMS' : j.apres.envoyee_via === 'email' ? ' par e-mail' : ''}`;
     return `${qui} a modifié ${n} : ${differences(j.avant, j.apres) || 'détails'}`;
+  }
+  if (j.table_nom === 'courriers') {
+    const n = `le courrier de sortie du ${fmt(r.date_courrier)}${r.etablissement ? ` (${r.etablissement})` : ''}`;
+    if (j.action === 'INSERT') return `${qui} a ajouté ${n}`;
+    if (j.action === 'DELETE') return `${qui} a supprimé ${n}`;
+    return `${qui} a modifié ${n}`;
   }
   if (j.table_nom === 'preparations') return `${qui} a préparé le pilulier du ${fmt(r.semaine_du)}`;
   return `${qui} : ${j.action}`;
@@ -1120,6 +1155,7 @@ function donneesPlan(id) {
   return { p, ls, parPatient, suspendues, totaux, remarques, noteTotaux, auteur: S.moi.nom, edite: today() };
 }
 
+const SEPARATION_PLAN = 'Hors pilulier : sachets, injections, gouttes, si besoin…';
 function vuePlan(id) {
   const p = patientById(id);
   if (!p) return vueFiche(id);
@@ -1136,7 +1172,7 @@ function vuePlan(id) {
       <table>
         <colgroup><col class="col-med">${MOMENTS.map(() => '<col class="col-moment">').join('')}<col class="col-rem"></colgroup>
         <thead><tr><th>Médicament</th>${MOMENTS.map(([, t]) => `<th><span class="long">${t}</span><span class="court">${{ Matin: 'Mat.', Midi: 'Midi', Soir: 'Soir', Nuit: 'Nuit' }[t]}</span></th>`).join('')}<th>Remarques</th></tr></thead>
-        <tbody>${ls.map((l) => `<tr>
+        <tbody>${ls.map((l, i) => `${!dansPilulier(l) && (i === 0 || dansPilulier(ls[i - 1])) ? `<tr class="plan-separation"><th colspan="6">${SEPARATION_PLAN}</th></tr>` : ''}<tr class="${dansPilulier(l) ? '' : 'hors'}">
           <td><b>${esc(l.medicament)}</b> ${esc(l.dosage || '')}<br><small>${moleculeDe(l) ? `<i>${esc(moleculeDe(l))}</i> · ` : ''}${esc(l.forme || '')}</small></td>
           ${MOMENTS.map(([k]) => `<td class="c">${Number(l[k]) ? q(l[k]) : ''}</td>`).join('')}
           <td><small>${remarques(l).map(esc).join('<br>')}</small></td>
@@ -1217,11 +1253,17 @@ function fabriquerPdfPlan(id) {
 
   const sousTitre = (l) => [moleculeDe(l), l.forme].filter(Boolean).join(' · ');
   // Nom en gras ; la ligne vide réserve la place de la molécule et de la forme, écrites en petit gris ensuite
-  const corps = d.ls.map((l) => [
+  // Index de la première ligne hors pilulier : une ligne de séparation est insérée juste avant
+  const coupure = d.ls.findIndex((l) => !dansPilulier(l));
+  const lignesPdf = d.ls.map((l) => [
     txtPdf(`${l.medicament}${l.dosage ? ' ' + l.dosage : ''}${sousTitre(l) ? '\n ' : ''}`),
     ...MOMENTS.map(([k]) => (Number(l[k]) ? q(l[k]) : '')),
     txtPdf(d.remarques(l).join('\n'))
   ]);
+  const corps = coupure < 0 ? lignesPdf
+    : [...lignesPdf.slice(0, coupure), [{ content: txtPdf(SEPARATION_PLAN), colSpan: 6 }], ...lignesPdf.slice(coupure)];
+  // Ligne du tableau PDF → médicament (null pour la ligne de séparation)
+  const ligneDe = (r) => (coupure < 0 || r < coupure ? d.ls[r] : r === coupure ? null : d.ls[r - 1]);
   const pied = d.totaux.map((g) => [txtPdf(g.libelle), ...g.cases.map((x) => `${x.n || '–'}${x.coupes.length ? `\ndont ${x.coupes.join(' + ')}` : ''}`), totalParJour(g)]);
   doc.autoTable({
     startY: y, margin: { left: M, right: M },
@@ -1235,13 +1277,19 @@ function fabriquerPdfPlan(id) {
       3: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 4: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 5: { halign: 'left', fontSize: 8.5 } },
     didParseCell: (h) => {
       if (h.section === 'head' && (h.column.index === 0 || h.column.index === 5)) h.cell.styles.halign = 'left';
+      if (h.section === 'body' && d.ls.length && !ligneDe(h.row.index)) {
+        Object.assign(h.cell.styles, { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold', fontSize: 8.5, halign: 'left' });
+        return;
+      }
       if (h.section === 'body' && h.column.index === 0 && d.ls.length) h.cell.styles.fontStyle = 'bold';
       if (h.section === 'foot' && h.column.index === 0) h.cell.styles.halign = 'left';
       if (h.section === 'foot' && h.column.index === 5) { h.cell.styles.fontStyle = 'normal'; h.cell.styles.fontSize = 8.5; }
     },
     didDrawCell: (h) => {
       if (h.section !== 'body' || h.column.index !== 0 || !d.ls.length) return;
-      const st = sousTitre(d.ls[h.row.index]);
+      const l = ligneDe(h.row.index);
+      if (!l) return;
+      const st = sousTitre(l);
       if (!st) return;
       doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(...GRIS);
       const t = doc.splitTextToSize(txtPdf(st), h.cell.width - 4)[0];
@@ -1470,6 +1518,7 @@ function formPatient(p = {}) {
       <label>Pharmacie<select name="pharmacie_id">${optionsPharmacies(p.pharmacie_id)}</select></label>
       <label>Allergies<input name="allergies" value="${esc(p.allergies)}"></label>
       <label>Consignes particulières<textarea name="consignes" rows="2" placeholder="ex. écraser les comprimés, troubles de déglutition">${esc(p.consignes)}</textarea></label>
+      <label>Note pour la pharmacie<textarea name="note_pharmacie" rows="3" placeholder="ajoutée à chaque envoi d'ordonnance (ex. ordonnance recto verso, médicaments à ne pas délivrer)">${esc(p.note_pharmacie)}</textarea></label>
       ${datalist('dl-medecins', S.patients.map((x) => x.medecin).concat(S.ordonnances.map((o) => o.prescripteur)))}
       <button class="btn primaire large" type="submit">Enregistrer</button>
       ${p.id ? `<button class="btn danger large" type="button" data-action="supprimer-patient" data-id="${p.id}">Supprimer le patient</button>` : ''}
@@ -1965,7 +2014,7 @@ Nous passerons le récupérer à la pharmacie. Merci de nous prévenir lorsqu'il
 Veuillez trouver ci-joint l'ordonnance du ${fmt(o.date_prescription)}${o.prescripteur ? ` (${o.prescripteur})` : ''} pour ${nomPatient(p)}${civilite}.
 
 ${texte}
-
+${p.note_pharmacie ? `\n${p.note_pharmacie.trim()}\n` : ''}
 Merci et bonne journée,
 ${S.moi.nom}
 ${CONFIG.CABINET}`;
@@ -2075,6 +2124,7 @@ async function construireSauvegarde(progres) {
     'traitements.csv : tous les traitements (ouvrir avec Excel ou Numbers), un médicament par ligne.',
     'ordonnances.csv : la liste des ordonnances et leurs fichiers.',
     'scans/ : les ordonnances scannées, rangées par patient.',
+    'courriers/ : les courriers de sortie scannés, rangés par patient.',
     'donnees.json : la copie intégrale (fiches, traitements, ordonnances, pharmacies, historique) pour restaurer l\'appli.', ''
   ].join('\r\n') });
   fichiers.push({ nom: 'donnees.json', contenu: JSON.stringify(d, null, 1) });
@@ -2097,6 +2147,10 @@ async function construireSauvegarde(progres) {
     lignesOrdo.push([nomP(o.patient_id), o.date_prescription ? fmt(o.date_prescription) : '', o.prescripteur, o.date_fin ? fmt(o.date_fin) : '', o.archivee ? 'oui' : '', noms.join(' | ')]);
   }
   fichiers.push({ nom: 'ordonnances.csv', contenu: csv(lignesOrdo) });
+  for (const c of d.courriers || []) {
+    const pages = c.pages || [];
+    pages.forEach((path, i) => scans.push({ path, nom: `courriers/${nomFichier(nomP(c.patient_id))}/${c.date_courrier || 'sans-date'} ${nomFichier(c.etablissement || 'courrier')}${pages.length > 1 ? ` p${i + 1}` : ''}.${path.endsWith('.pdf') ? 'pdf' : 'jpg'}` }));
+  }
   const vus = new Set();
   let manquants = 0;
   for (const [i, x] of scans.entries()) {
@@ -2232,6 +2286,7 @@ function fermerVisionneuse() {
 }
 function rendreVisionneuse() {
   const v = S.visio;
+  if (v.type === 'courrier') return rendreVisionneuseCourrier();
   const p = patientById(v.patientId);
   const docs = ordosScannees(v.patientId);
   const o = docs.find((x) => x.id === v.ordo) || docs[0];
@@ -2269,6 +2324,130 @@ function rendreVisionneuse() {
       z.innerHTML = `<p class="sous">Aperçu impossible (${esc(e.message)}). Utilise « Ouvrir en plein écran ».</p>`;
     }
   });
+}
+
+// =====================================================================
+// Courriers de sortie : scannés page par page, rangés sur la fiche du patient
+// =====================================================================
+function sectionCourriers(id) {
+  const cs = courriersDe(id);
+  return `<section class="carte">
+    <div class="titre-section"><h2>Courriers de sortie${cs.length ? ` <span class="compteur">${cs.length}</span>` : ''}</h2><button class="btn petit primaire" data-action="nouveau-courrier" data-patient="${id}">＋ Scanner</button></div>
+    ${cs.length ? cs.map((c) => { const pg = c.pages || []; return `
+      <div class="ordo">
+        ${pg.length ? `<button class="vignette ${pg[0].endsWith('.pdf') ? 'pdf' : ''}" data-action="voir-courrier" data-id="${c.id}" aria-label="Afficher le courrier">${pg[0].endsWith('.pdf') ? 'PDF' : `<img data-photo="${esc(pg[0])}" alt="">`}${pg.length > 1 ? `<span class="nb-pages">${pg.length} p.</span>` : ''}</button>`
+          : `<button class="vignette vide-photo" data-action="editer-courrier" data-id="${c.id}" aria-label="Ajouter le scan">＋</button>`}
+        <div class="ordo-txt" data-action="${pg.length ? 'voir-courrier' : 'editer-courrier'}" data-id="${c.id}">
+          <strong>${fmt(c.date_courrier)}${c.etablissement ? ` · ${esc(c.etablissement)}` : ''}</strong>
+          ${c.remarque ? `<div class="sous">${esc(c.remarque)}</div>` : ''}
+          <div class="sous">${pg.length} page${pg.length > 1 ? 's' : ''}${c.created_by ? ` · rangé par ${esc(quiEst(c.created_by))}` : ''}</div>
+        </div>
+      </div>`; }).join('') : '<p class="vide">Aucun courrier. Touche « Scanner » au retour d\'hospitalisation pour garder le courrier de sortie sous la main.</p>'}
+  </section>`;
+}
+
+function blocPagesCourrier() {
+  const cf = S.courrierForm || { c: null, nouvelles: [], retirees: new Set() };
+  const existantes = (cf.c?.pages || []).filter((x) => !cf.retirees.has(x));
+  const lignes = [
+    ...existantes.map((path, i) => `<div class="page-ligne">${vignettePage(path, i + 1)}<span>Page ${i + 1}</span>
+      <button type="button" class="lien petit rouge" data-action="retirer-page-courrier" data-path="${esc(path)}">Retirer</button></div>`),
+    ...cf.nouvelles.map((file, i) => `<div class="page-ligne">${file.type === 'application/pdf'
+      ? '<span class="vignette petite pdf">PDF</span>' : `<span class="vignette petite"><img src="${URL.createObjectURL(file)}" alt=""></span>`}
+      <span>Page ${existantes.length + i + 1} <small class="sous">à enregistrer</small></span>
+      <button type="button" class="lien petit rouge" data-action="retirer-page-courrier" data-i="${i}">Retirer</button></div>`)
+  ];
+  const n = existantes.length + cf.nouvelles.length;
+  return `${lignes.join('')}
+    <label class="photo-pick ${n ? 'secondaire' : ''}"><input type="file" name="courrier_pages" accept="image/*,application/pdf" multiple><span>${n ? '＋ Ajouter une page' : 'Photographier le courrier ou choisir un fichier (photo, PDF)'}</span></label>`;
+}
+
+function formCourrier(patientId, c = null) {
+  const x = c || { date_courrier: today() };
+  S.courrierForm = { c, nouvelles: [], retirees: new Set() };
+  ouvrirSheet(c ? 'Modifier le courrier' : 'Courrier de sortie', `
+    <form data-form="courrier" data-id="${c?.id || ''}" data-patient="${patientId}">
+      <div id="pages-courrier">${blocPagesCourrier()}</div>
+      <p class="aide">Une photo par page : touche « Ajouter une page » pour la suivante.</p>
+      <label>Date du courrier *<input name="date_courrier" type="date" required value="${esc(x.date_courrier)}" max="${today()}"></label>
+      <label>Établissement / service<input name="etablissement" value="${esc(x.etablissement)}" list="dl-etab" placeholder="ex. CH Lens, cardiologie"></label>
+      ${datalist('dl-etab', (S.courriers || []).map((y) => y.etablissement))}
+      <label>Remarque<input name="remarque" value="${esc(x.remarque)}" placeholder="ex. changement de traitement, RDV de contrôle"></label>
+      <button class="btn primaire large" type="submit">Enregistrer</button>
+      ${c ? `<button class="btn danger large" type="button" data-action="supprimer-courrier" data-id="${c.id}">Supprimer</button>` : ''}
+    </form>`);
+  chargerPhotos();
+}
+
+function ouvrirVisionneuseCourrier(id) {
+  const c = (S.courriers || []).find((x) => x.id === id);
+  if (!c || !(c.pages || []).length) { toast('Courrier non scanné'); return; }
+  S.visio = { type: 'courrier', patientId: c.patient_id, courrier: id };
+  let racine = $('#visio-root');
+  if (!racine) { racine = document.createElement('div'); racine.id = 'visio-root'; document.body.appendChild(racine); }
+  document.body.classList.add('visio-ouverte');
+  rendreVisionneuse();
+}
+// Pages d'un document dans la visionneuse (photos et PDF), communes aux ordonnances et aux courriers
+function rendrePagesVisio(pages, nature) {
+  return pages.map((path, i) => `<figure class="visio-page" data-page="${i}">
+    ${pages.length > 1 ? `<figcaption>Page ${i + 1} / ${pages.length}</figcaption>` : ''}
+    ${path.endsWith('.pdf') ? `<div class="visio-pdf" data-pdf="${esc(path)}"><p class="progression"><span class="roue"></span>Ouverture du PDF…</p></div>`
+      : `<img data-photo="${esc(path)}" alt="${nature}, page ${i + 1}">`}
+    <button class="lien petit" data-action="visio-agrandir" data-path="${esc(path)}">Ouvrir en plein écran (zoom)</button>
+  </figure>`).join('');
+}
+function rendreVisionneuseCourrier() {
+  const v = S.visio;
+  const p = patientById(v.patientId);
+  const docs = courriersDe(v.patientId).filter((x) => (x.pages || []).length);
+  const c = docs.find((x) => x.id === v.courrier) || docs[0];
+  if (!c) { fermerVisionneuse(); return; }
+  $('#visio-root').innerHTML = `
+    <div class="visio" role="dialog" aria-label="Courrier de sortie">
+      <header class="visio-tete">
+        <div><b>${esc(nomPatient(p))}</b><small>Courrier de sortie du ${fmt(c.date_courrier)}${c.etablissement ? ` · ${esc(c.etablissement)}` : ''}</small></div>
+        <button class="btn-icone" data-action="fermer-visio" aria-label="Fermer">✕</button>
+      </header>
+      ${docs.length > 1 ? `<nav class="visio-choix">${docs.map((x) => `<button class="filtre ${x.id === c.id ? 'actif' : ''}" data-action="visio-choix-courrier" data-id="${x.id}">${fmtCourt(x.date_courrier)}${x.etablissement ? ` · ${esc(x.etablissement)}` : ''}</button>`).join('')}</nav>` : ''}
+      <div class="visio-pages" id="visio-pages">${rendrePagesVisio(c.pages, 'Courrier')}</div>
+      <footer class="visio-pied">
+        <button class="btn" data-action="visio-modifier-courrier">Modifier</button>
+        <button class="btn primaire" data-action="partager-courrier">Partager</button>
+      </footer>
+    </div>`;
+  chargerPhotos();
+  rendrePdfsVisio();
+}
+function rendrePdfsVisio() {
+  const largeur = Math.min(($('#visio-pages')?.clientWidth || 360) - 24, 900);
+  $$('#visio-root [data-pdf]').forEach(async (z) => {
+    try {
+      const url = await urlPhoto(z.dataset.pdf);
+      const n = await rendrePdf(url, z, largeur);
+      z.querySelector('.progression')?.remove();
+      if (!n) z.innerHTML = '<p class="sous">PDF vide.</p>';
+    } catch (e) {
+      z.innerHTML = `<p class="sous">Aperçu impossible (${esc(e.message)}). Utilise « Ouvrir en plein écran ».</p>`;
+    }
+  });
+}
+// Partage du courrier (au médecin, à une collègue…) par la feuille de partage du téléphone
+async function partagerCourrier(id) {
+  const c = S.courriers.find((x) => x.id === id);
+  const p = patientById(c.patient_id);
+  const base = `courrier-sortie-${normaliser(`${p.nom} ${p.prenom}`).replace(/[^a-z0-9]+/g, '-')}-${c.date_courrier}`;
+  const fichiers = [];
+  for (const [i, path] of c.pages.entries()) {
+    const blob = await (await fetch(await urlPhoto(path))).blob();
+    const pdf = path.endsWith('.pdf');
+    fichiers.push(new File([blob], `${base}${c.pages.length > 1 ? `-p${i + 1}` : ''}.${pdf ? 'pdf' : 'jpg'}`, { type: pdf ? 'application/pdf' : 'image/jpeg' }));
+  }
+  if (navigator.canShare?.({ files: fichiers })) {
+    try { await navigator.share({ files: fichiers, title: `Courrier de sortie – ${nomPatient(p)}` }); } catch (e) { if (e.name !== 'AbortError') throw e; }
+    return;
+  }
+  for (const f of fichiers) await partagerFichier(f);
 }
 
 // =====================================================================
@@ -2452,6 +2631,42 @@ const ACTIONS = {
     f.date_fin.value = addDays(addMonths(base, Number(d.mois)), -1);
   },
   'voir-ordonnance': (d) => ouvrirVisionneuse(d.patient, d.ordo),
+  'nouveau-courrier': (d) => formCourrier(d.patient),
+  'editer-courrier': (d) => { const c = S.courriers.find((x) => x.id === d.id); formCourrier(c.patient_id, c); },
+  'voir-courrier': (d) => ouvrirVisionneuseCourrier(d.id),
+  'visio-choix-courrier': (d) => { S.visio.courrier = d.id; rendreVisionneuse(); },
+  'visio-modifier-courrier': () => { const c = S.courriers.find((x) => x.id === S.visio.courrier); fermerVisionneuse(); formCourrier(c.patient_id, c); },
+  'partager-courrier': () => partagerCourrier(S.visio.courrier),
+  'retirer-page-courrier': (d) => {
+    if (d.path) S.courrierForm.retirees.add(d.path); else S.courrierForm.nouvelles.splice(Number(d.i), 1);
+    $('#pages-courrier').innerHTML = blocPagesCourrier(); chargerPhotos();
+  },
+  'supprimer-courrier': async (d) => {
+    const c = S.courriers.find((x) => x.id === d.id);
+    if (!confirm('Supprimer ce courrier et ses pages scannées ?')) return;
+    await api.deleteCourrier(c); fermerSheet(); toast('Courrier supprimé'); S.garderScroll = true; await rafraichir();
+  },
+  'note-rapide': (d, el) => {
+    const t = el.closest('form').note;
+    if (t.value.toLowerCase().includes(d.texte.toLowerCase())) return;
+    t.value = t.value.trim() ? `${t.value.trim()} · ${d.texte}` : d.texte;
+  },
+  'note-delivrance': (d) => {
+    const x = S.delivrances.find((y) => y.id === d.id);
+    ouvrirSheet('Note sur les médicaments', `
+      <form data-form="note-delivrance" data-id="${x.id}">
+        <p class="sous">${esc(nomPatient(patientById(x.patient_id)))} · ${x.duree_mois} mois récupérés le ${fmt(x.date_retrait)}</p>
+        <label>Note (visible par tout le cabinet)<textarea name="note" rows="3" placeholder="ex. ordonnance à régulariser">${esc(x.note || '')}</textarea></label>
+        <div class="suggestions-note">${NOTES_RAPIDES.map((t) => `<button type="button" class="filtre" data-action="note-rapide" data-texte="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        <button class="btn primaire large" type="submit">Enregistrer</button>
+        ${x.note ? '<button class="btn large" type="button" data-action="effacer-note">Réglé : effacer la note</button>' : ''}
+      </form>`);
+  },
+  'effacer-note': async (d, el) => {
+    const f = el.closest('form');
+    await api.majNoteDelivrance(f.dataset.id, null);
+    fermerSheet(); toast('Note effacée'); S.garderScroll = true; await rafraichir();
+  },
   'fermer-visio': () => fermerVisionneuse(),
   'visio-choix': (d) => { S.visio.ordo = d.ordo; rendreVisionneuse(); },
   'visio-agrandir': async (d) => { window.open(await urlPhoto(d.path), '_blank', 'noopener'); },
@@ -2569,7 +2784,7 @@ const ACTIONS = {
 
 // Actions possibles sans réseau (consultation)
 const LECTURE_SEULE = new Set(['defiler', 'fermer-sheet', 'rafraichir', 'filtre', 'details-ligne', 'voir-ordonnance', 'fermer-visio', 'visio-choix',
-  'visio-agrandir', 'voir-photo', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'deverrouiller', 'deconnexion']);
+  'visio-agrandir', 'voir-photo', 'voir-courrier', 'visio-choix-courrier', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'deverrouiller', 'deconnexion']);
 document.addEventListener('click', async (e) => {
   const lien = e.target.closest('a[href]');
   if (lien && !lien.dataset.action) return;
@@ -2621,7 +2836,8 @@ const FORMS = {
     const p = {
       id: f.dataset.id || undefined, nom: val(f, 'nom'), prenom: val(f, 'prenom'), date_naissance: val(f, 'date_naissance'),
       lieu_preparation: val(f, 'lieu_preparation'), statut: val(f, 'statut'), statut_depuis: val(f, 'statut_depuis'),
-      medecin: val(f, 'medecin'), pharmacie_id: val(f, 'pharmacie_id'), allergies: val(f, 'allergies'), consignes: val(f, 'consignes')
+      medecin: val(f, 'medecin'), pharmacie_id: val(f, 'pharmacie_id'), allergies: val(f, 'allergies'), consignes: val(f, 'consignes'),
+      note_pharmacie: val(f, 'note_pharmacie')
     };
     if (p.statut !== 'actif' && !p.statut_depuis) p.statut_depuis = today();
     if (p.statut === 'actif') p.statut_depuis = null;
@@ -2665,11 +2881,30 @@ const FORMS = {
     if (!pid) throw new Error('Choisis le patient');
     const mois = Number(f.querySelector('input[name=duree_mois]:checked')?.value || 1);
     const date_retrait = f.date_retrait.value || today();
-    const d = await api.saveDelivrance({ patient_id: pid, date_retrait, duree_mois: mois, date_fin: finRetrait(date_retrait, mois) });
+    const d = await api.saveDelivrance({ patient_id: pid, date_retrait, duree_mois: mois, date_fin: finRetrait(date_retrait, mois), note: val(f, 'note') });
     // Le patient repart dans le suivi : ses ordonnances en cours retrouvent leur rappel de fin
     for (const o of ordonnancesDe(pid).filter((x) => !x.archivee && x.rappel_actif === false)) await api.saveOrdonnance({ id: o.id, rappel_actif: true });
     toast(`Décompte lancé : médicaments jusqu'au ${fmt(d.date_fin)}`);
     S.garderScroll = true; await rafraichir();
+  },
+  async courrier(f) {
+    const cf = S.courrierForm || { c: null, nouvelles: [], retirees: new Set() };
+    const pid = f.dataset.patient;
+    const gardees = (cf.c?.pages || []).filter((x) => !cf.retirees.has(x));
+    if (!gardees.length && !cf.nouvelles.length) throw new Error('Photographie au moins une page du courrier');
+    const ajoutees = [];
+    for (const file of cf.nouvelles) ajoutees.push(await api.uploadPhoto(await compresser(file), `courriers/${pid}`));
+    const c = { id: f.dataset.id || undefined, patient_id: pid, date_courrier: val(f, 'date_courrier'), etablissement: val(f, 'etablissement'),
+      remarque: val(f, 'remarque'), pages: [...gardees, ...ajoutees] };
+    if (!c.id) delete c.id;
+    await api.saveCourrier(c);
+    if (cf.retirees.size) api.supprimerFichiers([...cf.retirees]);
+    S.courrierForm = null;
+    toast('Courrier enregistré'); S.garderScroll = true; await rafraichir();
+  },
+  async 'note-delivrance'(f) {
+    await api.majNoteDelivrance(f.dataset.id, val(f, 'note'));
+    toast('Note enregistrée'); S.garderScroll = true; await rafraichir();
   },
   async ordonnance(f) {
     const o = {
@@ -2850,6 +3085,12 @@ document.addEventListener('change', (e) => {
     if (t.id === 'prep-debut' && t.value) st.debut = t.value;
     if (t.id === 'prep-nb') st.nb = Number(t.value);
     S.garderScroll = true; render();
+  }
+  if (t.name === 'courrier_pages' && t.files.length) {
+    S.courrierForm.nouvelles.push(...t.files);
+    t.value = '';
+    $('#pages-courrier').innerHTML = blocPagesCourrier(); chargerPhotos();
+    return;
   }
   if (t.name === 'page_sup' && t.files.length) {
     S.pagesForm.nouvelles.push(...t.files);

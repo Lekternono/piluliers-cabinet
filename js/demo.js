@@ -63,11 +63,27 @@ export function createDemoApi() {
       db.patients = db.patients.filter((x) => x.id !== id);
       db.lignes = db.lignes.filter((x) => x.patient_id !== id);
       db.ordonnances = db.ordonnances.filter((x) => x.patient_id !== id);
+      db.courriers = (db.courriers || []).filter((x) => x.patient_id !== id);
       log('patients', 'DELETE', p, null);
     },
 
     async delivrances() { return clone(db.delivrances || []).sort((a, b) => b.date_retrait.localeCompare(a.date_retrait)); },
     async saveDelivrance(d) { const n = { id: uid(), par: MOI, cree_le: new Date().toISOString(), ...d }; (db.delivrances ||= []).push(n); return clone(n); },
+    async majNoteDelivrance(id, note) { const d = db.delivrances.find((x) => x.id === id); d.note = note; return clone(d); },
+    async courriers() { return clone(db.courriers || []).sort((a, b) => b.date_courrier.localeCompare(a.date_courrier)); },
+    async saveCourrier(c) {
+      db.courriers ||= [];
+      if (c.id) {
+        const i = db.courriers.findIndex((x) => x.id === c.id);
+        const avant = db.courriers[i];
+        db.courriers[i] = { ...avant, ...c }; log('courriers', 'UPDATE', avant, db.courriers[i]);
+        return clone(db.courriers[i]);
+      }
+      const n = { pages: [], ...c, id: uid(), created_at: new Date().toISOString(), created_by: MOI };
+      db.courriers.push(n); log('courriers', 'INSERT', null, n);
+      return clone(n);
+    },
+    async deleteCourrier(c) { db.courriers = db.courriers.filter((x) => x.id !== c.id); log('courriers', 'DELETE', c, null); },
     async deleteDelivrance(id) { db.delivrances = db.delivrances.filter((x) => x.id !== id); },
     async pharmacies() { return clone(db.pharmacies); },
     async savePharmacie(ph) {
@@ -249,7 +265,7 @@ function seed() {
 
   // Médicaments récupérés à la pharmacie : un patient à renouveler bientôt, un autre tranquille
   const delivrances = [
-    { id: uid(), patient_id: p1.id, date_retrait: jour(-25), duree_mois: 1, date_fin: jour(5), par: JULIE, cree_le: ilYa(600) },
+    { id: uid(), patient_id: p1.id, date_retrait: jour(-25), duree_mois: 1, date_fin: jour(5), par: JULIE, cree_le: ilYa(600), note: 'Ordo à régulariser' },
     { id: uid(), patient_id: p2.id, date_retrait: jour(-10), duree_mois: 3, date_fin: jour(80), par: MOI, cree_le: ilYa(240) }
   ];
   return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, photos: {} };

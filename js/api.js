@@ -72,6 +72,9 @@ export function createApi(url, key) {
     async saveDelivrance(d) {
       return ok(await sb.from('delivrances').insert(d).select().single());
     },
+    async majNoteDelivrance(id, note) {
+      return ok(await sb.from('delivrances').update({ note }).eq('id', id).select().single());
+    },
     async deleteDelivrance(id) {
       ok(await sb.from('delivrances').delete().eq('id', id));
     },
@@ -112,6 +115,18 @@ export function createApi(url, key) {
       const pages = [o.photo_path, ...(o.pages_sup || [])].filter(Boolean);
       if (pages.length) await sb.storage.from('documents').remove(pages);
     },
+    async courriers() {
+      return ok(await sb.from('courriers').select('*').order('date_courrier', { ascending: false }));
+    },
+    async saveCourrier(c) {
+      const { id, created_at, created_by, ...champs } = c;
+      if (id) return ok(await sb.from('courriers').update(champs).eq('id', id).select().single());
+      return ok(await sb.from('courriers').insert(champs).select().single());
+    },
+    async deleteCourrier(c) {
+      ok(await sb.from('courriers').delete().eq('id', c.id));
+      if (c.pages?.length) await sb.storage.from('documents').remove(c.pages);
+    },
     async supprimerFichiers(paths) {
       try { if (paths.length) await sb.storage.from('documents').remove(paths); } catch { /* fichier déjà absent */ }
     },
@@ -119,7 +134,7 @@ export function createApi(url, key) {
     // Changements faits par les collègues, en direct (filtrés par les règles d'accès)
     ecouter(cb) {
       const canal = sb.channel('cabinet-' + Math.random().toString(36).slice(2));
-      for (const table of ['patients', 'lignes', 'ordonnances', 'pharmacies', 'membres', 'delivrances']) {
+      for (const table of ['patients', 'lignes', 'ordonnances', 'pharmacies', 'membres', 'delivrances', 'courriers']) {
         canal.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => cb(p));
       }
       canal.subscribe();
@@ -166,11 +181,11 @@ export function createApi(url, key) {
     },
 
     async exportAll() {
-      const [patients, lignes, ordonnances, membres, pharmacies, journal, delivrances] = await Promise.all([
+      const [patients, lignes, ordonnances, membres, pharmacies, journal, delivrances, courriers] = await Promise.all([
         this.patients(), this.lignes(), this.ordonnances(), this.membres(), this.pharmacies(),
-        sb.from('journal').select('*').order('quand', { ascending: false }).limit(20000).then(ok), this.delivrances()
+        sb.from('journal').select('*').order('quand', { ascending: false }).limit(20000).then(ok), this.delivrances(), this.courriers()
       ]);
-      return { exporte_le: new Date().toISOString(), membres, patients, lignes, ordonnances, pharmacies, delivrances, journal };
+      return { exporte_le: new Date().toISOString(), membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, journal };
     },
     async clePubliqueNotifications() {
       return ok(await sb.rpc('cle_publique_notifications'));
