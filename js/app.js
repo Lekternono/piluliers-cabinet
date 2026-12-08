@@ -104,6 +104,7 @@ const ICON = {
   reglages: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.5 7.5 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.5 7.5 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg>',
   scan: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>',
   ordo: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+  courrier: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>',
   pilule: '<svg viewBox="0 0 24 24"><g transform="rotate(-35 12 12)"><path d="M12 8h5.5a4 4 0 0 1 0 8H12z" fill="currentColor" stroke="none"/><rect x="2.5" y="8" width="19" height="8" rx="4"/><path d="M12 8v8"/></g></svg>'
 };
 
@@ -851,8 +852,9 @@ function vueFiche(id) {
       ${pharmacieById(p.pharmacie_id) ? (() => { const ph = pharmacieById(p.pharmacie_id); return `<div class="info-ligne"><span>Pharmacie</span><b>${esc(ph.nom)}${ph.telephone ? ` · <a href="tel:${esc(ph.telephone.replace(/\s/g, ''))}">${esc(ph.telephone)}</a>` : ''}${ph.email ? '' : ' · <span class="txt-orange">e-mail à renseigner</span>'}</b></div>`; })() : info('Pharmacie', p.pharmacie)}
       <div class="actions-patient">
         <a class="btn primaire" href="#/patient/${id}/preparer">${ICON.pilule} Contenu du pilulier</a>
-        <div class="deux">
+        <div class="trois">
           ${boutonOrdo(id)}
+          ${boutonCourrier(id)}
           <a class="btn" href="#/patient/${id}/plan">Plan de prise</a>
         </div>
       </div>
@@ -2234,6 +2236,12 @@ async function archiverCochees(f) {
   return ids.length;
 }
 
+// Accès direct au dernier courrier de sortie (le choix des autres se fait dans la visionneuse)
+function boutonCourrier(id) {
+  const cs = courriersDe(id).filter((c) => (c.pages || []).length);
+  if (!cs.length) return `<button class="btn" data-action="nouveau-courrier" data-patient="${id}">${ICON.courrier} Courrier</button>`;
+  return `<button class="btn" data-action="voir-courrier" data-id="${cs[0].id}">${ICON.courrier} Courrier${cs.length > 1 ? `<span class="pastille">${cs.length}</span>` : ''}</button>`;
+}
 function boutonOrdo(id) {
   const docs = ordosScannees(id);
   if (!docs.length) return `<button class="btn" data-action="nouvelle-ordonnance" data-patient="${id}">${ICON.ordo} Ranger l'ordo.</button>`;
