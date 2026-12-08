@@ -847,7 +847,6 @@ function vueFiche(id) {
       ${p.statut !== 'actif' && p.statut_depuis ? info('Statut', `${STATUTS[p.statut]} depuis le ${fmt(p.statut_depuis)}`, 'rouge') : ''}
       ${info('Allergies', p.allergies, 'rouge')}
       ${info('Consignes', p.consignes, 'orange')}
-      ${info('Note pharmacie', p.note_pharmacie, 'orange')}
       ${info('Médecin', p.medecin)}
       ${pharmacieById(p.pharmacie_id) ? (() => { const ph = pharmacieById(p.pharmacie_id); return `<div class="info-ligne"><span>Pharmacie</span><b>${esc(ph.nom)}${ph.telephone ? ` · <a href="tel:${esc(ph.telephone.replace(/\s/g, ''))}">${esc(ph.telephone)}</a>` : ''}${ph.email ? '' : ' · <span class="txt-orange">e-mail à renseigner</span>'}</b></div>`; })() : info('Pharmacie', p.pharmacie)}
       <div class="actions-patient">
@@ -1518,7 +1517,6 @@ function formPatient(p = {}) {
       <label>Pharmacie<select name="pharmacie_id">${optionsPharmacies(p.pharmacie_id)}</select></label>
       <label>Allergies<input name="allergies" value="${esc(p.allergies)}"></label>
       <label>Consignes particulières<textarea name="consignes" rows="2" placeholder="ex. écraser les comprimés, troubles de déglutition">${esc(p.consignes)}</textarea></label>
-      <label>Note pour la pharmacie<textarea name="note_pharmacie" rows="3" placeholder="ajoutée à chaque envoi d'ordonnance (ex. ordonnance recto verso, médicaments à ne pas délivrer)">${esc(p.note_pharmacie)}</textarea></label>
       ${datalist('dl-medecins', S.patients.map((x) => x.medecin).concat(S.ordonnances.map((o) => o.prescripteur)))}
       <button class="btn primaire large" type="submit">Enregistrer</button>
       ${p.id ? `<button class="btn danger large" type="button" data-action="supprimer-patient" data-id="${p.id}">Supprimer le patient</button>` : ''}
@@ -2003,6 +2001,12 @@ const DEMANDES = {
   preparation: { label: '🛍️ À préparer, on passe', sujet: 'préparation à récupérer' }
 };
 function demandeParDefaut() { try { return localStorage.getItem('piluliers-demande') || 'livraison'; } catch { return 'livraison'; } }
+// Précisions propres à un patient, ajoutées au message envoyé à la pharmacie
+const PRECISIONS_ENVOI = {
+  // BLONDEL Jean-Pierre
+  '1df121b6-3bce-46ce-91ee-46ee67973be9': `Petite précision : l'ordonnance est recto verso, pensez à jeter un œil au verso 😉
+Et merci de ne pas délivrer le Calcium, le Kayexalate, le Sevelamer ni le Dexeryl : le patient les refuse.`
+};
 function messageEnvoi(o, p, demande = demandeParDefaut()) {
   const civilite = p.date_naissance ? `, né(e) le ${fmt(p.date_naissance)}` : '';
   const texte = demande === 'preparation'
@@ -2014,7 +2018,7 @@ Nous passerons le récupérer à la pharmacie. Merci de nous prévenir lorsqu'il
 Veuillez trouver ci-joint l'ordonnance du ${fmt(o.date_prescription)}${o.prescripteur ? ` (${o.prescripteur})` : ''} pour ${nomPatient(p)}${civilite}.
 
 ${texte}
-${p.note_pharmacie ? `\n${p.note_pharmacie.trim()}\n` : ''}
+${PRECISIONS_ENVOI[p.id] ? `\n${PRECISIONS_ENVOI[p.id]}\n` : ''}
 Merci et bonne journée,
 ${S.moi.nom}
 ${CONFIG.CABINET}`;
@@ -2836,8 +2840,7 @@ const FORMS = {
     const p = {
       id: f.dataset.id || undefined, nom: val(f, 'nom'), prenom: val(f, 'prenom'), date_naissance: val(f, 'date_naissance'),
       lieu_preparation: val(f, 'lieu_preparation'), statut: val(f, 'statut'), statut_depuis: val(f, 'statut_depuis'),
-      medecin: val(f, 'medecin'), pharmacie_id: val(f, 'pharmacie_id'), allergies: val(f, 'allergies'), consignes: val(f, 'consignes'),
-      note_pharmacie: val(f, 'note_pharmacie')
+      medecin: val(f, 'medecin'), pharmacie_id: val(f, 'pharmacie_id'), allergies: val(f, 'allergies'), consignes: val(f, 'consignes')
     };
     if (p.statut !== 'actif' && !p.statut_depuis) p.statut_depuis = today();
     if (p.statut === 'actif') p.statut_depuis = null;
