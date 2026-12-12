@@ -78,7 +78,7 @@ MSG=""
 
 # 1. Base de données (tables, règles d'accès, historique)
 DUMP="$BASE/base/quotidien/piluliers_$DATE.sql.gz"
-if "$DOCKER" run --rm -e PGPASSWORD postgres:17 pg_dump "${PGOPTS[@]}" -n public --no-owner | gzip > "$DUMP" \
+if "$DOCKER" run --rm --network host -e PGPASSWORD postgres:17 pg_dump "${PGOPTS[@]}" -n public --no-owner | gzip > "$DUMP" \
    && [ "$(stat -c %s "$DUMP")" -gt 5000 ]; then
   BASE_OK=true; echo "Base : OK ($(du -h "$DUMP" | cut -f1))"
   [ "$(date +%d)" = "01" ] && cp "$DUMP" "$BASE/base/mensuel/" && echo "Copie mensuelle conservée 10 ans"
@@ -90,7 +90,7 @@ find "$BASE/base/mensuel" -name 'piluliers_*.sql.gz' -mtime +3660 -delete
 
 # 2. Comptes de connexion des infirmiers (pour restaurer sans recréer les comptes)
 COMPTES="$BASE/comptes/comptes_$DATE.sql.gz"
-if "$DOCKER" run --rm -e PGPASSWORD postgres:17 pg_dump "${PGOPTS[@]}" --data-only -t auth.users -t auth.identities | gzip > "$COMPTES" \
+if "$DOCKER" run --rm --network host -e PGPASSWORD postgres:17 pg_dump "${PGOPTS[@]}" --data-only -t auth.users -t auth.identities | gzip > "$COMPTES" \
    && [ "$(stat -c %s "$COMPTES")" -gt 500 ]; then
   echo "Comptes : OK"
 else
@@ -99,7 +99,7 @@ fi
 find "$BASE/comptes" -name 'comptes_*.sql.gz' -mtime +$GARDER_JOURS -delete
 
 # 3. Scans : copie de tout ce qui est nouveau ; rien n'est jamais effacé sur le NAS
-if "$DOCKER" run --rm -e RCLONE_S3_PROVIDER -e RCLONE_S3_ENDPOINT -e RCLONE_S3_REGION -e RCLONE_S3_ACCESS_KEY_ID \
+if "$DOCKER" run --rm --network host -e RCLONE_S3_PROVIDER -e RCLONE_S3_ENDPOINT -e RCLONE_S3_REGION -e RCLONE_S3_ACCESS_KEY_ID \
      -e RCLONE_S3_SECRET_ACCESS_KEY -e RCLONE_S3_FORCE_PATH_STYLE -v "$BASE/fichiers:/data" \
      rclone/rclone:latest copy :s3:documents /data/documents; then
   FICH_OK=true; echo "Scans : OK"
@@ -112,7 +112,7 @@ MO=$(du -sm "$BASE" | cut -f1)
 # 4. Compte rendu visible dans l'appli (Réglages › Sauvegarde)
 OK=false; $BASE_OK && $FICH_OK && OK=true
 MSG=$(echo "$MSG" | tr -d "'" | xargs)
-if "$DOCKER" run --rm -e PGPASSWORD postgres:17 psql "${PGOPTS[@]}" -q -c \
+if "$DOCKER" run --rm --network host -e PGPASSWORD postgres:17 psql "${PGOPTS[@]}" -q -c \
    "insert into public.sauvegardes_nas(ok,base_ok,fichiers_ok,fichiers,taille_mo,message) values ($OK,$BASE_OK,$FICH_OK,$NB,$MO,nullif('$MSG',''));"; then
   echo "Compte rendu : enregistré dans l'appli"
 else
@@ -127,7 +127,7 @@ chmod 700 "$BASE"
 
 titre "4/4  Tests et première sauvegarde (le premier lancement télécharge les outils, 1 à 3 minutes)"
 export PGPASSWORD="$PG_PASSWORD"
-if N=$("$DOCKER" run --rm -e PGPASSWORD postgres:17 psql -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" -tA \
+if N=$("$DOCKER" run --rm --network host -e PGPASSWORD postgres:17 psql -h "$PG_HOST" -p "$PG_PORT" -U "$PG_USER" -d "$PG_DB" -tA \
         -c "select count(*) from public.patients" 2>/tmp/pil_err); then
   vert "✓ Connexion à la base ($N fiches patients)"
 else
@@ -135,7 +135,7 @@ else
   echo "   Vérifie le mot de passe et la chaîne Session pooler, puis relance ce script."; exit 1
 fi
 set -a; . "$BASE/.config"; set +a
-if NBS=$("$DOCKER" run --rm -e RCLONE_S3_PROVIDER -e RCLONE_S3_ENDPOINT -e RCLONE_S3_REGION -e RCLONE_S3_ACCESS_KEY_ID \
+if NBS=$("$DOCKER" run --rm --network host -e RCLONE_S3_PROVIDER -e RCLONE_S3_ENDPOINT -e RCLONE_S3_REGION -e RCLONE_S3_ACCESS_KEY_ID \
           -e RCLONE_S3_SECRET_ACCESS_KEY -e RCLONE_S3_FORCE_PATH_STYLE rclone/rclone:latest lsf -R --files-only :s3:documents 2>/tmp/pil_err | wc -l) \
    && [ "$NBS" -gt 0 ]; then
   vert "✓ Accès aux scans ($NBS fichiers)"
