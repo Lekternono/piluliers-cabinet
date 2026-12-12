@@ -144,6 +144,13 @@ export function createApi(url, key) {
       if (id) return ok(await sb.from('absences').update(champs).eq('id', id).select().single());
       return ok(await sb.from('absences').insert(champs).select().single());
     },
+    // Envoi à la secrétaire : toutes les absences de la liste sont marquées envoyées, les patients rentrés sortent de la liste
+    async transmettreAbsences(ids, idsRentres, userId) {
+      const quand = new Date().toISOString();
+      ok(await sb.from('absences').update({ envoyee_le: quand }).in('id', ids));
+      if (idsRentres.length) ok(await sb.from('absences').update({ transmise_le: quand, transmise_par: userId }).in('id', idsRentres));
+      return ok(await sb.from('absences').select('*').in('id', ids));
+    },
     async deleteAbsence(id) {
       ok(await sb.from('absences').delete().eq('id', id));
     },

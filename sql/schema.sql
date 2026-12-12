@@ -429,3 +429,5 @@ create table if not exists public.courriers (
 -- RLS membres, journal, temps réel ; patients_maj() tient updated_at / updated_by.
 -- Liste de départ : feuille du cabinet du 06/11/2026 (70 patients).
 -- ---------------------------------------------------------------------
+-- Migration absences_transmission_secretaire : envoyee_le (dernier PDF qui la contenait),
+-- transmise_le / transmise_par (patient rentré, sorti de la liste en cours à l'envoi ; archivé, pas effacé)

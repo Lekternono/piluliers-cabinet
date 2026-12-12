@@ -98,6 +98,11 @@ export function createDemoApi() {
       const n = { ...a, id: uid(), created_by: MOI, created_at: new Date().toISOString() };
       db.absences.push(n); return clone(n);
     },
+    async transmettreAbsences(ids, idsRentres) {
+      const quand = new Date().toISOString();
+      db.absences.forEach((a) => { if (ids.includes(a.id)) a.envoyee_le = quand; if (idsRentres.includes(a.id)) { a.transmise_le = quand; a.transmise_par = MOI; } });
+      return clone(db.absences.filter((a) => ids.includes(a.id)));
+    },
     async deleteAbsence(id) { db.absences = db.absences.filter((x) => x.id !== id); },
     async deleteDelivrance(id) { db.delivrances = db.delivrances.filter((x) => x.id !== id); },
     async pharmacies() { return clone(db.pharmacies); },

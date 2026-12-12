@@ -116,7 +116,7 @@ let api = null;
 const S = {
   configure: !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_KEY),
   user: null, moi: null, membres: new Map(),
-  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [], moisAbs: null,
+  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [],
   fiche: null, prep: {}, photos: new Map(), pagesForm: null, visio: null,
   sauvegarde: { quand: null, par: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
   filtre: 'actifs', recherche: '', authMode: 'connexion', authMessage: '',
@@ -2155,55 +2155,46 @@ const texteRetour = (a, long = false) => (a.retour ? `${long ? fmt(a.retour) : f
 const absentsLe = (s) => (S.absences || []).filter((a) => a.debut <= s && (!a.retour || a.retour >= s));
 const triAbsences = (x, y) => nomAbsence(x).localeCompare(nomAbsence(y), 'fr') || x.debut.localeCompare(y.debut);
 
-// Mois affiché : le mois précédent jusqu'au 10 (facturation du mois écoulé), puis le mois en cours
-function moisAbsences() {
-  if (!S.moisAbs) { const d = new Date(); if (d.getDate() <= 10) d.setMonth(d.getMonth() - 1, 1); S.moisAbs = ymd(d).slice(0, 7); }
-  return S.moisAbs;
+// Liste en cours : tout ce qui n'a pas encore été retiré après un envoi à la secrétaire
+const enCoursListe = () => (S.absences || []).filter((a) => !a.transmise_le).sort(triAbsences);
+const rentre = (a) => !!a.retour && a.retour <= today();
+const transmises = () => (S.absences || []).filter((a) => a.transmise_le)
+  .sort((x, y) => y.transmise_le.localeCompare(x.transmise_le) || triAbsences(x, y));
+const jj = (s) => fmt(s).slice(0, 5);
+function datesCourtes(a) {
+  if (a.retour) return a.retour === a.debut ? jj(a.debut) : `${jj(a.debut)} → ${jj(a.retour)}`;
+  return a.debut > today() ? `à partir du ${jj(a.debut)}` : `${jj(a.debut)} → ?`;
 }
-const bornesMois = (mois) => { const debut = `${mois}-01`; return { debut, fin: addDays(addMonths(debut, 1), -1) }; };
-const libelleMois = (mois) => parse(`${mois}-01`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
-function absencesDuMois(mois) {
-  const { debut, fin } = bornesMois(mois);
-  return (S.absences || []).filter((a) => a.debut <= fin && (!a.retour || a.retour >= debut)).sort(triAbsences);
-}
-
-function ligneAbsence(a) {
-  const manque = soinsManques(a);
-  return `<button class="ligne-liste bouton-liste ligne-absence" data-action="editer-absence" data-id="${a.id}">
-    <div><strong>${esc(nomAbsence(a))}</strong>
-      <div class="sous">Départ ${esc(texteDepart(a))} · retour ${esc(texteRetour(a))}</div>
-      <div class="non-facture ${manque.aucun ? 'txt-orange' : ''}">${esc(texteNonFacture(a))}</div>
-      ${a.remarque ? `<div class="sous">📝 ${esc(a.remarque)}</div>` : ''}</div>
-    ${badge(MOTIFS[a.motif], COULEUR_MOTIF[a.motif])}</button>`;
+function ligneCompacteAbsence(a, suffixe = '') {
+  const etat = a.transmise_le ? 'archivee' : !a.retour ? 'ouverte' : rentre(a) ? 'rentre' : 'prevu';
+  return `<button class="ligne-abs ${etat}" data-action="editer-absence" data-id="${a.id}">
+    <span class="abs-nom">${esc(nomAbsence(a))}</span><span class="abs-dates">${esc(datesCourtes(a))}${suffixe}</span></button>`;
 }
 
 function vueAbsences() {
-  const auj = today();
-  const enCours = absentsLe(auj).sort(triAbsences);
-  const aVenir = (S.absences || []).filter((a) => a.debut > auj).sort((x, y) => x.debut.localeCompare(y.debut) || triAbsences(x, y));
-  const mois = moisAbsences();
-  const duMois = absencesDuMois(mois);
-  const nbListe = (S.tournee || []).filter((t) => t.actif).length;
+  const liste = enCoursListe();
+  const nbRentres = liste.filter(rentre).length;
+  const pl = nbRentres > 1 ? 's' : '';
+  const dernierEnvoi = (S.absences || []).map((a) => a.envoyee_le).filter(Boolean).sort().pop();
+  const archives = transmises();
   const corps = `
     <button class="btn primaire large" data-action="nouvelle-absence">＋ Déclarer une absence</button>
-    <section class="carte"><h2>Absents aujourd'hui <span class="compteur">${enCours.length}</span></h2>
-      ${enCours.length ? enCours.map(ligneAbsence).join('') : '<p class="vide">Aucun patient absent aujourd\'hui.</p>'}
-      ${enCours.some((a) => !a.retour) ? '<p class="aide">Retour non connu : touche le patient à son retour pour noter la date.</p>' : ''}
-    </section>
-    ${aVenir.length ? `<section class="carte"><h2>À venir <span class="compteur">${aVenir.length}</span></h2>${aVenir.map(ligneAbsence).join('')}</section>` : ''}
     <section class="carte">
-      <div class="mois-nav">
-        <button class="btn-icone" data-action="mois-absences" data-sens="-1" aria-label="Mois précédent">‹</button>
-        <h2>Feuille de ${esc(libelleMois(mois))}</h2>
-        <button class="btn-icone" data-action="mois-absences" data-sens="1" aria-label="Mois suivant">›</button>
-      </div>
-      <p class="aide">Pour la secrétaire : patients absents pendant le mois et passages à ne pas facturer.</p>
-      ${duMois.length ? duMois.map(ligneAbsence).join('') : '<p class="vide">Aucune absence ce mois-ci.</p>'}
-      <button class="btn large" data-action="pdf-absences">PDF pour la secrétaire</button>
+      <h2>Liste en cours <span class="compteur">${liste.length}</span></h2>
+      ${liste.length ? `<div class="liste-abs">${liste.map((a) => ligneCompacteAbsence(a)).join('')}</div>
+        <p class="legende-abs"><span class="l-rentre">✓ rentré</span> sort de la liste à l'envoi · <span class="l-ouverte">→ ?</span> retour non connu</p>`
+        : '<p class="vide">Aucun patient absent.</p>'}
+      <button class="btn large" data-action="pdf-absences" ${liste.length ? '' : 'disabled'}>Envoyer la liste à la secrétaire (PDF)</button>
+      <p class="aide">${dernierEnvoi ? `Dernier envoi le ${fmt(localDate(dernierEnvoi))}. ` : ''}${nbRentres
+        ? `Après l'envoi, ${nbRentres} patient${pl} rentré${pl} quitte${nbRentres > 1 ? 'nt' : ''} la liste. Les absents restent jusqu'à leur retour.`
+        : "Les patients encore absents restent dans la liste jusqu'à leur retour."}</p>
     </section>
+    ${archives.length ? `<details class="carte"><summary><h2>Déjà transmis <span class="compteur">${archives.length}</span></h2></summary>
+      <p class="aide">Patients rentrés, sortis de la liste après envoi. Touche une ligne pour la corriger ou la remettre dans la liste en cours.</p>
+      <div class="liste-abs">${archives.slice(0, 60).map((a) => ligneCompacteAbsence(a, `<small> · envoyé ${jj(localDate(a.transmise_le))}</small>`)).join('')}</div></details>` : ''}
     <section class="carte liste">
       <button class="ligne-liste bouton-liste" data-action="liste-tournee"><div><strong>Patients suivis chaque jour</strong>
-        <div class="sous">${nbListe} dans le menu déroulant · ajouter, corriger, retirer</div></div><span class="chevron">›</span></button>
+        <div class="sous">${(S.tournee || []).filter((t) => t.actif).length} dans le menu déroulant · ajouter, corriger, retirer</div></div><span class="chevron">›</span></button>
     </section>`;
   return { titre: 'Absences', onglet: 'absences', corps,
     actions: '<button class="btn-icone plus" data-action="nouvelle-absence" aria-label="Nouvelle absence">＋</button>' };
@@ -2237,6 +2228,9 @@ function formAbsence(a = null, tourneeId = '') {
       </fieldset>
       <label>Remarque<input name="remarque" value="${esc(x.remarque || '')}" placeholder="ex. relais autre IDEL, PRADO, retour à confirmer"></label>
       <p class="resume-absence" id="resume-absence">${esc(texteNonFacture(x))}</p>
+      ${a?.transmise_le ? `<div class="bandeau-transmise">Envoyée à la secrétaire le ${fmt(localDate(a.transmise_le))} et sortie de la liste en cours.
+        Une modification la remet dans la liste, pour que la secrétaire reçoive la correction.
+        <button class="lien petit" type="button" data-action="remettre-absence" data-id="${a.id}">Remettre dans la liste sans rien changer</button></div>` : ''}
       <button class="btn primaire large" type="submit">Enregistrer</button>
       ${a ? `<button class="btn danger large" type="button" data-action="supprimer-absence" data-id="${a.id}">Supprimer l'absence</button>` : ''}
     </form>`);
@@ -2300,41 +2294,77 @@ async function ajouterTournee(t) {
   return r;
 }
 
-// PDF du mois pour la secrétaire
-function fabriquerPdfAbsences(mois) {
-  const liste = absencesDuMois(mois);
+// PDF de la liste en cours pour la secrétaire
+function fabriquerPdfAbsences(liste) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
   const L = 297, M = 12;
-  const ACCENT = [38, 99, 140], GRIS = [95, 95, 95];
+  const ACCENT = [38, 99, 140], GRIS = [95, 95, 95], VERT = [22, 120, 70], ORANGE = [180, 100, 0];
   doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...ACCENT);
-  doc.text(txtPdf(`Patients absents – ${libelleMois(mois)}`), M, 16);
+  doc.text(txtPdf(`Patients absents – liste du ${fmt(today())}`), M, 16);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...GRIS);
-  doc.text(txtPdf(`${CONFIG.CABINET} · liste pour la facturation`), M, 22);
-  doc.text(txtPdf(`Édité le ${fmt(today())} par ${S.moi?.nom || ''}`), L - M, 16, { align: 'right' });
+  doc.text(txtPdf(`${CONFIG.CABINET} · à ne pas facturer`), M, 22);
+  doc.text(txtPdf(`Envoyée par ${S.moi?.nom || ''}`), L - M, 16, { align: 'right' });
+  const statut = (a) => (rentre(a) ? 'Rentré' : a.retour ? `Absent, retour prévu le ${jj(a.retour)}` : 'Absent, retour non connu');
   doc.autoTable({
     startY: 27, margin: { left: M, right: M },
-    head: [['Patient', 'Motif', 'Départ', 'Retour', 'Passages à ne pas facturer', 'Remarque']],
-    body: liste.length ? liste.map((a) => [
+    head: [['Patient', 'Motif', 'Départ', 'Retour', 'Passages à ne pas facturer', 'Statut', 'Remarque']],
+    body: liste.map((a) => [
       txtPdf(nomAbsence(a)), txtPdf(MOTIFS[a.motif]), txtPdf(texteDepart(a, true)), txtPdf(texteRetour(a, true)),
-      txtPdf(texteNonFacture(a).replace(/^Ne pas facturer /, '')), txtPdf(a.remarque || '')
-    ]) : [[{ content: 'Aucune absence ce mois-ci : tout est à facturer.', colSpan: 6 }]],
-    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
+      txtPdf(texteNonFacture(a).replace(/^Ne pas facturer /, '')), txtPdf(statut(a)),
+      txtPdf([a.envoyee_le ? `déjà sur la liste du ${jj(localDate(a.envoyee_le))}` : 'nouveau', a.remarque].filter(Boolean).join(' · '))
+    ]),
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
     headStyles: { fillColor: ACCENT, textColor: 255, fontStyle: 'bold' },
-    columnStyles: { 0: { cellWidth: 50, fontStyle: 'bold' }, 1: { cellWidth: 28 }, 2: { cellWidth: 44 }, 3: { cellWidth: 44 }, 4: { cellWidth: 70, fontStyle: 'bold' } }
+    columnStyles: { 0: { cellWidth: 45, fontStyle: 'bold' }, 1: { cellWidth: 25 }, 2: { cellWidth: 38 }, 3: { cellWidth: 38 }, 4: { cellWidth: 60, fontStyle: 'bold' }, 5: { cellWidth: 32 } },
+    didParseCell: (h) => {
+      if (h.section !== 'body' || h.column.index !== 5) return;
+      const a = liste[h.row.index];
+      h.cell.styles.textColor = rentre(a) ? VERT : a.retour ? 20 : ORANGE;
+      h.cell.styles.fontStyle = 'bold';
+    }
   });
   const y = doc.lastAutoTable.finalY + 6;
   doc.setFontSize(8.5); doc.setTextColor(...GRIS);
   doc.text(doc.splitTextToSize(txtPdf("Départ « avant le soin » : le soin de ce moment n'a pas été fait. Retour « avant le soin » : le soin de ce moment a été fait. "
-    + 'Les passages indiqués sont inclus ; seuls les passages habituels du patient sont concernés.'), L - 2 * M), M, Math.min(y, 196));
-  return new File([doc.output('blob')], `Absences ${libelleMois(mois)}.pdf`, { type: 'application/pdf' });
+    + "Les passages indiqués sont inclus ; seuls les passages habituels du patient sont concernés. Les patients encore absents figureront à nouveau sur la prochaine liste."), L - 2 * M), M, Math.min(y, 196));
+  return new File([doc.output('blob')], `Absences ${fmt(today()).replace(/\//g, '-')}.pdf`, { type: 'application/pdf' });
+}
+// Partage avec résultat : 'envoye', 'annule' (feuille de partage fermée), 'refuse' (geste trop ancien sur iPhone), 'telecharge'
+async function partagerPdfEtat(file) {
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name.replace(/\.pdf$/, '') }); return 'envoye'; }
+    catch (e) { if (e.name === 'AbortError') return 'annule'; if (e.name !== 'NotAllowedError') throw e; return 'refuse'; }
+  }
+  const url = URL.createObjectURL(file);
+  const a = Object.assign(document.createElement('a'), { href: url, download: file.name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return 'telecharge';
+}
+async function suiteEnvoiAbsences(etat, liste) {
+  if (etat === 'annule') { toast("Envoi annulé : la liste n'a pas changé"); return; }
+  if (etat === 'refuse') {
+    S.envoiAbs = { file: S.envoiAbs?.file, liste };
+    ouvrirSheet('PDF prêt', `<p class="aide">${esc(S.envoiAbs.file.name)}</p><button class="btn primaire large" data-action="partager-absences-pret">Envoyer à la secrétaire</button>`);
+    return;
+  }
+  if (etat === 'telecharge' && !confirm("PDF enregistré. Confirmes-tu l'envoi à la secrétaire ? Les patients rentrés sortiront de la liste en cours.")) return;
+  fermerSheet();
+  const archives = liste.filter(rentre).map((a) => a.id);
+  const maj = await api.transmettreAbsences(liste.map((a) => a.id), archives, S.user.id);
+  const parId = new Map(maj.map((a) => [a.id, a]));
+  S.absences = S.absences.map((a) => parId.get(a.id) || a);
+  toast(archives.length ? `Liste envoyée · ${archives.length} patient${archives.length > 1 ? 's' : ''} rentré${archives.length > 1 ? 's' : ''} retiré${archives.length > 1 ? 's' : ''}` : 'Liste envoyée');
+  S.garderScroll = true; render();
 }
 async function envoyerPdfAbsences() {
+  const liste = enCoursListe();
+  if (!liste.length) { toast('Aucun patient dans la liste en cours'); return; }
   if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…'); await prechargerPdf(); }
-  const file = fabriquerPdfAbsences(moisAbsences());
-  if (await partagerFichier(file)) return;
-  S.pdfPret = file;
-  ouvrirSheet('PDF prêt', `<p class="aide">${esc(file.name)}</p><button class="btn primaire large" data-action="partager-pdf-pret">Envoyer ou enregistrer</button>`);
+  const file = fabriquerPdfAbsences(liste);
+  S.envoiAbs = { file, liste };
+  await suiteEnvoiAbsences(await partagerPdfEtat(file), liste);
 }
 
 // =====================================================================
@@ -2831,8 +2861,13 @@ const ACTIONS = {
     S.absences = S.absences.filter((x) => x.id !== a.id);
     toast('Absence supprimée'); S.garderScroll = true; render();
   },
-  'mois-absences': (d) => { S.moisAbs = addMonths(`${moisAbsences()}-01`, Number(d.sens)).slice(0, 7); S.garderScroll = true; render(); },
   'pdf-absences': () => envoyerPdfAbsences(),
+  'partager-absences-pret': async () => { if (S.envoiAbs?.file) await suiteEnvoiAbsences(await partagerPdfEtat(S.envoiAbs.file), S.envoiAbs.liste); },
+  'remettre-absence': async (d) => {
+    const r = await api.saveAbsence({ id: d.id, transmise_le: null, transmise_par: null });
+    S.absences = S.absences.map((a) => (a.id === r.id ? r : a));
+    toast('Remise dans la liste en cours'); S.garderScroll = true; render();
+  },
   'liste-tournee': () => formListeTournee(),
   'editer-tournee': (d) => { const t = tourneeById(d.id); if (t) formTournee(t); },
   'ajouter-tournee-patient': async (d) => {
@@ -3047,7 +3082,7 @@ const ACTIONS = {
 
 // Actions possibles sans réseau (consultation)
 const LECTURE_SEULE = new Set(['defiler', 'fermer-sheet', 'rafraichir', 'filtre', 'details-ligne', 'voir-ordonnance', 'fermer-visio', 'visio-choix',
-  'visio-agrandir', 'voir-photo', 'voir-courrier', 'visio-choix-courrier', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'mois-absences', 'pdf-absences', 'deverrouiller', 'deconnexion']);
+  'visio-agrandir', 'voir-photo', 'voir-courrier', 'visio-choix-courrier', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'deverrouiller', 'deconnexion']);
 document.addEventListener('click', async (e) => {
   const lien = e.target.closest('a[href]');
   if (lien && !lien.dataset.action) return;
@@ -3100,9 +3135,12 @@ const FORMS = {
     if (!a.tournee_id) throw new Error('Choisis le patient');
     if (a.retour && a.retour < a.debut) throw new Error('Le retour est avant le départ');
     if (a.retour && soinsManques(a).aucun && !confirm('Avec ces horaires, aucun soin n\'est manqué. Enregistrer quand même ?')) return;
+    const avant = (S.absences || []).find((x) => x.id === f.dataset.id);
+    const corrigee = avant?.transmise_le && Object.keys(a).some((k) => (avant[k] ?? null) !== (a[k] ?? null));
+    if (corrigee) Object.assign(a, { transmise_le: null, transmise_par: null });
     const r = await api.saveAbsence({ id: f.dataset.id || undefined, ...a });
     S.absences = [...(S.absences || []).filter((x) => x.id !== r.id), r];
-    toast(f.dataset.id ? 'Absence modifiée' : 'Absence enregistrée');
+    toast(corrigee ? 'Absence corrigée : remise dans la liste en cours' : f.dataset.id ? 'Absence modifiée' : 'Absence enregistrée');
     S.garderScroll = true; render();
   },
   async tournee(f) {
