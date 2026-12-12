@@ -84,6 +84,21 @@ export function createDemoApi() {
       return clone(n);
     },
     async deleteCourrier(c) { db.courriers = db.courriers.filter((x) => x.id !== c.id); log('courriers', 'DELETE', c, null); },
+    async tournee() { return clone(db.tournee).sort((a, b) => (a.nom + a.prenom).localeCompare(b.nom + b.prenom)); },
+    async saveTournee(t) {
+      const i = t.id ? db.tournee.findIndex((x) => x.id === t.id) : -1;
+      if (i >= 0) { db.tournee[i] = { ...db.tournee[i], ...t }; return clone(db.tournee[i]); }
+      const n = { actif: true, patient_id: null, created_at: new Date().toISOString(), ...t, id: uid() };
+      db.tournee.push(n); return clone(n);
+    },
+    async absences() { return clone(db.absences).sort((a, b) => b.debut.localeCompare(a.debut)); },
+    async saveAbsence(a) {
+      const i = a.id ? db.absences.findIndex((x) => x.id === a.id) : -1;
+      if (i >= 0) { db.absences[i] = { ...db.absences[i], ...a, updated_by: MOI }; return clone(db.absences[i]); }
+      const n = { ...a, id: uid(), created_by: MOI, created_at: new Date().toISOString() };
+      db.absences.push(n); return clone(n);
+    },
+    async deleteAbsence(id) { db.absences = db.absences.filter((x) => x.id !== id); },
     async deleteDelivrance(id) { db.delivrances = db.delivrances.filter((x) => x.id !== id); },
     async pharmacies() { return clone(db.pharmacies); },
     async savePharmacie(ph) {
@@ -268,7 +283,16 @@ function seed() {
     { id: uid(), patient_id: p1.id, date_retrait: jour(-25), duree_mois: 1, date_fin: jour(5), par: JULIE, cree_le: ilYa(600), note: 'Ordo à régulariser' },
     { id: uid(), patient_id: p2.id, date_retrait: jour(-10), duree_mois: 3, date_fin: jour(80), par: MOI, cree_le: ilYa(240) }
   ];
-  return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, photos: {} };
+  // Liste des patients vus chaque jour (fiches pilulier + quelques patients fictifs) et absences
+  const tournee = [...patients.map((p) => ({ id: uid(), nom: p.nom.toUpperCase(), prenom: p.prenom, patient_id: p.id, actif: true })),
+    ...[['DURAND', 'Paulette'], ['LEBLANC', 'Gérard'], ['MARTIN', 'Odette'], ['PETIT', 'Raymond']]
+      .map(([nom, prenom]) => ({ id: uid(), nom, prenom, patient_id: null, actif: true }))];
+  const absences = [
+    { id: uid(), tournee_id: tournee[tournee.length - 4].id, motif: 'hospitalisation', debut: jour(-3), debut_moment: 'midi', debut_soin: 'avant', retour: null, retour_moment: null, retour_soin: null, remarque: 'CH Lens' },
+    { id: uid(), tournee_id: tournee[tournee.length - 3].id, motif: 'vacances', debut: jour(-12), debut_moment: 'soir', debut_soin: 'apres', retour: jour(-5), retour_moment: 'matin', retour_soin: 'avant', remarque: null },
+    { id: uid(), tournee_id: tournee[tournee.length - 2].id, motif: 'consultation', debut: jour(4), debut_moment: 'matin', debut_soin: 'avant', retour: jour(4), retour_moment: 'midi', retour_soin: 'avant', remarque: 'cardiologue' }
+  ];
+  return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, tournee, absences, photos: {} };
 }
 
 // Petit extrait fictif de la base officielle, pour le mode démo

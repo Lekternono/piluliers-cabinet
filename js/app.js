@@ -105,6 +105,7 @@ const ICON = {
   scan: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>',
   ordo: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
   courrier: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>',
+  absence: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M9.5 13l5 5M14.5 13l-5 5"/></svg>',
   pilule: '<svg viewBox="0 0 24 24"><g transform="rotate(-35 12 12)"><path d="M12 8h5.5a4 4 0 0 1 0 8H12z" fill="currentColor" stroke="none"/><rect x="2.5" y="8" width="19" height="8" rx="4"/><path d="M12 8v8"/></g></svg>'
 };
 
@@ -115,7 +116,7 @@ let api = null;
 const S = {
   configure: !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_KEY),
   user: null, moi: null, membres: new Map(),
-  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [],
+  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [], moisAbs: null,
   fiche: null, prep: {}, photos: new Map(), pagesForm: null, visio: null,
   sauvegarde: { quand: null, par: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
   filtre: 'actifs', recherche: '', authMode: 'connexion', authMessage: '',
@@ -174,7 +175,7 @@ function sauverCopie() {
   try {
     localStorage.setItem(CLE_COPIE, JSON.stringify({
       quand: Date.now(), user: S.user, moi: S.moi, membres: [...S.membres.entries()],
-      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers,
+      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers, tournee: S.tournee, absences: S.absences,
       molecules: [...S.molecules.entries()], cisDeduit: [...S.cisDeduit.entries()]
     }));
   } catch { /* mémoire du téléphone pleine : on garde la copie précédente */ }
@@ -184,7 +185,7 @@ function lireCopie() {
 }
 function appliquerCopie(c) {
   S.membres = new Map(c.membres || []);
-  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [] });
+  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [], tournee: c.tournee || [], absences: c.absences || [] });
   S.molecules = new Map(c.molecules || []); S.cisDeduit = new Map(c.cisDeduit || []);
   S.horsLigne = c.quand;
 }
@@ -225,7 +226,7 @@ async function prechargerScans() {
 }
 
 function reinitialiser() {
-  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null });
+  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null });
   S.membres = new Map(); S.photos = new Map();
 }
 
@@ -246,11 +247,12 @@ async function connecte(user) {
 
 async function charger({ silencieux = false } = {}) {
   try {
-    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers] = await Promise.all([
-      api.membres(), api.patients(), api.lignes(), api.ordonnances(), api.pharmacies(), api.delivrances().catch(() => []), api.courriers().catch(() => [])
+    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences] = await Promise.all([
+      api.membres(), api.patients(), api.lignes(), api.ordonnances(), api.pharmacies(), api.delivrances().catch(() => []), api.courriers().catch(() => []),
+      api.tournee().catch(() => []), api.absences().catch(() => [])
     ]);
     S.membres = new Map(membres.map((m) => [m.user_id, m.nom]));
-    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers });
+    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences });
     S.chargeLe = Date.now();
     S.horsLigne = null;
     api.etatSauvegarde().then((x) => { S.sauvegarde = x || S.sauvegarde; }).catch(() => {});
@@ -332,6 +334,7 @@ function render(opts = {}) {
   else if (page === 'patient') v = vueFiche(id);
   else if (page === 'reglages') v = vueReglages();
   else if (page === 'tableau') v = vueTableau(id);
+  else if (page === 'absences') v = vueAbsences();
   else v = vueAccueil();
   app.innerHTML = shell(v);
   document.body.classList.toggle('sans-onglets', v.nav === false);
@@ -403,6 +406,7 @@ function shell({ titre, retour, corps, actions = '', nav = true, onglet = '', cl
   <nav class="tabbar">
     <a href="#/accueil" class="${onglet === 'accueil' ? 'actif' : ''}">${ICON.tableau}${nbUrgences() ? `<i class="pastille-onglet">${nbUrgences()}</i>` : ''}<span>Tableau de bord</span></a>
     <a href="#/patients" class="${onglet === 'patients' ? 'actif' : ''}">${ICON.patients}<span>Patients</span></a>
+    <a href="#/absences" class="${onglet === 'absences' ? 'actif' : ''}">${ICON.absence}<span>Absences</span></a>
     <a href="#/reglages" class="${onglet === 'reglages' ? 'actif' : ''}">${ICON.reglages}<span>Réglages</span></a>
   </nav>` : ''}`;
 }
@@ -659,6 +663,8 @@ function vueAccueil() {
     ? tuile('changes', 'Traitements changés (7 j)', t.changes.length, false, t.changes.slice(0, APERCU).map(compactChange).join(''), toutVoir('changes', t.changes.length))
     : vide('Traitements', 'aucun changement cette semaine');
 
+  const absents = absentsLe(today());
+  if (absents.length) html += `<a class="tdb-ligne" href="#/absences">${absents.length} patient${absents.length > 1 ? 's' : ''} absent${absents.length > 1 ? 's' : ''} aujourd'hui (hospitalisation, vacances…) <span class="chevron">›</span></a>`;
   if (t.pause.length) html += `<a class="tdb-ligne" href="#/tableau/pause">${t.pause.length} patient${t.pause.length > 1 ? 's' : ''} en pause (hospitalisé, suspendu) <span class="chevron">›</span></a>`;
 
   return { titre: 'Tableau de bord', hero, corps: html, onglet: 'accueil', actions: '<button class="btn-icone" data-action="rafraichir" aria-label="Actualiser">↻</button>' };
@@ -1491,7 +1497,7 @@ function ouvrirSheet(titre, html) {
     </div>`;
   document.body.classList.add('sheet-ouverte');
   chargerPhotos();
-  setTimeout(() => $('.sheet input:not([type=file]):not([type=checkbox]), .sheet textarea')?.focus({ preventScroll: true }), 50);
+  setTimeout(() => $('.sheet input:not([type=file]):not([type=checkbox]):not([type=date]), .sheet textarea')?.focus({ preventScroll: true }), 50);
 }
 function fermerSheet() {
   const ouverte = !!$('#sheet-root').innerHTML;
@@ -2105,6 +2111,233 @@ function majAdresseEnvoi() {
 }
 
 // =====================================================================
+// Absences (hospitalisation, vacances, consultation) : remplace la feuille mensuelle
+// remise à la secrétaire pour ne pas facturer les passages non faits
+// =====================================================================
+const MOTIFS = { hospitalisation: 'Hospitalisation', vacances: 'Vacances', consultation: 'Consultation', autre: 'Autre absence' };
+const COULEUR_MOTIF = { hospitalisation: 'rouge', vacances: 'bleu', consultation: 'orange', autre: 'gris' };
+const MOMENTS_SOIN = [['matin', 'Matin'], ['midi', 'Midi'], ['soir', 'Soir']];
+const IDX_MOMENT = { matin: 0, midi: 1, soir: 2 };
+const tourneeById = (id) => (S.tournee || []).find((t) => t.id === id);
+const nomTournee = (t) => (t ? `${t.nom.toUpperCase()} ${t.prenom || ''}`.trim() : 'Patient retiré de la liste');
+const nomAbsence = (a) => nomTournee(tourneeById(a.tournee_id));
+const tourneeTriee = () => (S.tournee || []).slice().sort((a, b) => nomTournee(a).localeCompare(nomTournee(b), 'fr'));
+
+// Un passage = un jour + un moment (0 matin, 1 midi, 2 soir)
+const passageSuivant = ({ d, m }) => (m < 2 ? { d, m: m + 1 } : { d: addDays(d, 1), m: 0 });
+const passagePrecedent = ({ d, m }) => (m > 0 ? { d, m: m - 1 } : { d: addDays(d, -1), m: 2 });
+const clePassage = ({ d, m }) => `${d}${m}`;
+const textePassage = ({ d, m }) => `${fmtCourt(d)} ${MOMENTS_SOIN[m][1].toLowerCase()}`;
+const momentActuel = () => { const h = new Date().getHours(); return h < 11 ? 'matin' : h < 16 ? 'midi' : 'soir'; };
+
+// Départ « avant le soin » : le soin de ce moment n'est pas fait. « Après le soin » : il est fait.
+// Retour « avant le soin » : le soin de ce moment est fait. « Après le soin » : il n'est pas fait.
+function soinsManques(a) {
+  const dep = { d: a.debut, m: IDX_MOMENT[a.debut_moment] ?? 0 };
+  const premier = a.debut_soin === 'apres' ? passageSuivant(dep) : dep;
+  if (!a.retour) return { premier, dernier: null, aucun: false };
+  const ret = { d: a.retour, m: IDX_MOMENT[a.retour_moment] ?? 0 };
+  const dernier = a.retour_soin === 'apres' ? ret : passagePrecedent(ret);
+  return { premier, dernier, aucun: clePassage(dernier) < clePassage(premier) };
+}
+function texteNonFacture(a) {
+  if (!a.debut) return '';
+  const { premier, dernier, aucun } = soinsManques(a);
+  if (aucun) return 'Aucun soin manqué avec ces horaires';
+  if (!dernier) return `Ne pas facturer à partir du ${textePassage(premier)} (retour non connu)`;
+  if (clePassage(premier) === clePassage(dernier)) return `Ne pas facturer le ${textePassage(premier)} seulement`;
+  return `Ne pas facturer du ${textePassage(premier)} au ${textePassage(dernier)} inclus`;
+}
+const texteSoin = (s) => (s === 'apres' ? 'après le soin' : 'avant le soin');
+const texteDepart = (a, long = false) => `${long ? fmt(a.debut) : fmtCourt(a.debut)} ${a.debut_moment}, ${texteSoin(a.debut_soin)}`;
+const texteRetour = (a, long = false) => (a.retour ? `${long ? fmt(a.retour) : fmtCourt(a.retour)} ${a.retour_moment}, ${texteSoin(a.retour_soin)}` : 'non connu');
+
+const absentsLe = (s) => (S.absences || []).filter((a) => a.debut <= s && (!a.retour || a.retour >= s));
+const triAbsences = (x, y) => nomAbsence(x).localeCompare(nomAbsence(y), 'fr') || x.debut.localeCompare(y.debut);
+
+// Mois affiché : le mois précédent jusqu'au 10 (facturation du mois écoulé), puis le mois en cours
+function moisAbsences() {
+  if (!S.moisAbs) { const d = new Date(); if (d.getDate() <= 10) d.setMonth(d.getMonth() - 1, 1); S.moisAbs = ymd(d).slice(0, 7); }
+  return S.moisAbs;
+}
+const bornesMois = (mois) => { const debut = `${mois}-01`; return { debut, fin: addDays(addMonths(debut, 1), -1) }; };
+const libelleMois = (mois) => parse(`${mois}-01`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+function absencesDuMois(mois) {
+  const { debut, fin } = bornesMois(mois);
+  return (S.absences || []).filter((a) => a.debut <= fin && (!a.retour || a.retour >= debut)).sort(triAbsences);
+}
+
+function ligneAbsence(a) {
+  const manque = soinsManques(a);
+  return `<button class="ligne-liste bouton-liste ligne-absence" data-action="editer-absence" data-id="${a.id}">
+    <div><strong>${esc(nomAbsence(a))}</strong>
+      <div class="sous">Départ ${esc(texteDepart(a))} · retour ${esc(texteRetour(a))}</div>
+      <div class="non-facture ${manque.aucun ? 'txt-orange' : ''}">${esc(texteNonFacture(a))}</div>
+      ${a.remarque ? `<div class="sous">📝 ${esc(a.remarque)}</div>` : ''}</div>
+    ${badge(MOTIFS[a.motif], COULEUR_MOTIF[a.motif])}</button>`;
+}
+
+function vueAbsences() {
+  const auj = today();
+  const enCours = absentsLe(auj).sort(triAbsences);
+  const aVenir = (S.absences || []).filter((a) => a.debut > auj).sort((x, y) => x.debut.localeCompare(y.debut) || triAbsences(x, y));
+  const mois = moisAbsences();
+  const duMois = absencesDuMois(mois);
+  const nbListe = (S.tournee || []).filter((t) => t.actif).length;
+  const corps = `
+    <button class="btn primaire large" data-action="nouvelle-absence">＋ Déclarer une absence</button>
+    <section class="carte"><h2>Absents aujourd'hui <span class="compteur">${enCours.length}</span></h2>
+      ${enCours.length ? enCours.map(ligneAbsence).join('') : '<p class="vide">Aucun patient absent aujourd\'hui.</p>'}
+      ${enCours.some((a) => !a.retour) ? '<p class="aide">Retour non connu : touche le patient à son retour pour noter la date.</p>' : ''}
+    </section>
+    ${aVenir.length ? `<section class="carte"><h2>À venir <span class="compteur">${aVenir.length}</span></h2>${aVenir.map(ligneAbsence).join('')}</section>` : ''}
+    <section class="carte">
+      <div class="mois-nav">
+        <button class="btn-icone" data-action="mois-absences" data-sens="-1" aria-label="Mois précédent">‹</button>
+        <h2>Feuille de ${esc(libelleMois(mois))}</h2>
+        <button class="btn-icone" data-action="mois-absences" data-sens="1" aria-label="Mois suivant">›</button>
+      </div>
+      <p class="aide">Pour la secrétaire : patients absents pendant le mois et passages à ne pas facturer.</p>
+      ${duMois.length ? duMois.map(ligneAbsence).join('') : '<p class="vide">Aucune absence ce mois-ci.</p>'}
+      <button class="btn large" data-action="pdf-absences">PDF pour la secrétaire</button>
+    </section>
+    <section class="carte liste">
+      <button class="ligne-liste bouton-liste" data-action="liste-tournee"><div><strong>Patients suivis chaque jour</strong>
+        <div class="sous">${nbListe} dans le menu déroulant · ajouter, corriger, retirer</div></div><span class="chevron">›</span></button>
+    </section>`;
+  return { titre: 'Absences', onglet: 'absences', corps,
+    actions: '<button class="btn-icone plus" data-action="nouvelle-absence" aria-label="Nouvelle absence">＋</button>' };
+}
+
+const optionsSoin = (sel, retour) => retour
+  ? opt('avant', 'Avant le soin (soin fait)', sel) + opt('apres', 'Après le soin (soin non fait)', sel)
+  : opt('avant', 'Avant le soin (soin non fait)', sel) + opt('apres', 'Après le soin (soin fait)', sel);
+
+function formAbsence(a = null, tourneeId = '') {
+  const x = a || { tournee_id: tourneeId, motif: 'hospitalisation', debut: today(), debut_moment: momentActuel(), debut_soin: 'avant' };
+  const liste = tourneeTriee().filter((t) => t.actif || t.id === x.tournee_id);
+  ouvrirSheet(a ? "Modifier l'absence" : 'Nouvelle absence', `
+    <form data-form="absence" data-id="${a?.id || ''}">
+      <label>Patient *<select name="tournee_id" required>${opt('', 'Choisir le patient…', x.tournee_id)}${liste.map((t) => opt(t.id, nomTournee(t), x.tournee_id)).join('')}</select></label>
+      <label>Motif *<select name="motif">${Object.entries(MOTIFS).map(([k, t]) => opt(k, t, x.motif)).join('')}</select></label>
+      <fieldset class="bloc-absence"><h3>Départ</h3>
+        <div class="deux">
+          <label>À partir du *<input name="debut" type="date" required value="${esc(x.debut)}"></label>
+          <label>Moment<select name="debut_moment">${MOMENTS_SOIN.map(([k, t]) => opt(k, t, x.debut_moment)).join('')}</select></label>
+        </div>
+        <label>Soin de ce moment<select name="debut_soin">${optionsSoin(x.debut_soin, false)}</select></label>
+      </fieldset>
+      <fieldset class="bloc-absence"><h3>Retour</h3>
+        <div class="deux">
+          <label>Le<input name="retour" type="date" value="${esc(x.retour || '')}"></label>
+          <label class="retour-precis" ${x.retour ? '' : 'hidden'}>Moment<select name="retour_moment">${MOMENTS_SOIN.map(([k, t]) => opt(k, t, x.retour_moment || 'matin')).join('')}</select></label>
+        </div>
+        <label class="retour-precis" ${x.retour ? '' : 'hidden'}>Soin de ce moment<select name="retour_soin">${optionsSoin(x.retour_soin || 'avant', true)}</select></label>
+        <p class="aide">Date vide si le retour n'est pas connu : il suffira de modifier l'absence au retour du patient.</p>
+      </fieldset>
+      <label>Remarque<input name="remarque" value="${esc(x.remarque || '')}" placeholder="ex. relais autre IDEL, PRADO, retour à confirmer"></label>
+      <p class="resume-absence" id="resume-absence">${esc(texteNonFacture(x))}</p>
+      <button class="btn primaire large" type="submit">Enregistrer</button>
+      ${a ? `<button class="btn danger large" type="button" data-action="supprimer-absence" data-id="${a.id}">Supprimer l'absence</button>` : ''}
+    </form>`);
+}
+
+function lireAbsence(f) {
+  const retour = val(f, 'retour');
+  return {
+    tournee_id: val(f, 'tournee_id'), motif: val(f, 'motif'),
+    debut: val(f, 'debut'), debut_moment: val(f, 'debut_moment'), debut_soin: val(f, 'debut_soin'),
+    retour, retour_moment: retour ? val(f, 'retour_moment') : null, retour_soin: retour ? val(f, 'retour_soin') : null,
+    remarque: val(f, 'remarque')
+  };
+}
+function majResumeAbsence(f) {
+  const a = lireAbsence(f);
+  $$('.retour-precis', f).forEach((x) => { x.hidden = !a.retour; });
+  const z = $('#resume-absence', f);
+  if (!a.debut) { z.textContent = ''; return; }
+  if (a.retour && a.retour < a.debut) { z.textContent = 'Le retour est avant le départ'; z.className = 'resume-absence txt-rouge'; return; }
+  z.textContent = texteNonFacture(a);
+  z.className = `resume-absence ${a.retour && soinsManques(a).aucun ? 'txt-orange' : ''}`;
+}
+
+// Liste du menu déroulant : patients vus chaque jour (indépendante des fiches pilulier)
+function formListeTournee() {
+  const liste = tourneeTriee();
+  const lies = new Set(liste.map((t) => t.patient_id).filter(Boolean));
+  const horsListe = S.patients.filter((p) => p.statut !== 'arrete' && !lies.has(p.id))
+    .filter((p) => !liste.some((t) => t.nom.toUpperCase() === p.nom.toUpperCase() && normaliser(t.prenom) === normaliser(p.prenom)));
+  ouvrirSheet('Patients suivis chaque jour', `
+    <p class="aide">C'est la liste du menu déroulant des absences. Retirer un patient l'enlève du menu sans effacer ses absences passées.</p>
+    <form data-form="tournee">
+      <div class="deux">
+        <label>Nom *<input name="nom" required autocapitalize="characters" autocomplete="off"></label>
+        <label>Prénom<input name="prenom" autocomplete="off"></label>
+      </div>
+      <button class="btn primaire large" type="submit">＋ Ajouter à la liste</button>
+    </form>
+    ${horsListe.length ? `<h3>Fiches pilulier absentes de la liste</h3>${horsListe.map((p) => `<button class="ligne-liste bouton-liste" data-action="ajouter-tournee-patient" data-id="${p.id}">
+      <div><strong>${esc(nomPatient(p))}</strong></div><span class="mini-action">Ajouter ›</span></button>`).join('')}` : ''}
+    <h3>Dans la liste (${liste.filter((t) => t.actif).length})</h3>
+    ${liste.map((t) => `<button class="ligne-liste bouton-liste" data-action="editer-tournee" data-id="${t.id}">
+      <div><strong class="${t.actif ? '' : 'sous'}">${esc(nomTournee(t))}</strong>${t.actif ? '' : ' <span class="sous">(retiré du menu)</span>'}</div><span class="chevron">›</span></button>`).join('')}`);
+}
+function formTournee(t) {
+  ouvrirSheet('Modifier le patient', `
+    <form data-form="tournee" data-id="${t.id}">
+      <div class="deux">
+        <label>Nom *<input name="nom" required value="${esc(t.nom)}" autocapitalize="characters"></label>
+        <label>Prénom<input name="prenom" value="${esc(t.prenom)}"></label>
+      </div>
+      <label class="interrupteur"><input type="checkbox" name="actif" ${t.actif ? 'checked' : ''}><span>Proposé dans le menu des absences</span></label>
+      <button class="btn primaire large" type="submit">Enregistrer</button>
+      <button class="btn large" type="button" data-action="liste-tournee">Retour à la liste</button>
+    </form>`);
+}
+async function ajouterTournee(t) {
+  const r = await api.saveTournee(t);
+  S.tournee = [...(S.tournee || []).filter((x) => x.id !== r.id), r];
+  return r;
+}
+
+// PDF du mois pour la secrétaire
+function fabriquerPdfAbsences(mois) {
+  const liste = absencesDuMois(mois);
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
+  const L = 297, M = 12;
+  const ACCENT = [38, 99, 140], GRIS = [95, 95, 95];
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...ACCENT);
+  doc.text(txtPdf(`Patients absents – ${libelleMois(mois)}`), M, 16);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...GRIS);
+  doc.text(txtPdf(`${CONFIG.CABINET} · liste pour la facturation`), M, 22);
+  doc.text(txtPdf(`Édité le ${fmt(today())} par ${S.moi?.nom || ''}`), L - M, 16, { align: 'right' });
+  doc.autoTable({
+    startY: 27, margin: { left: M, right: M },
+    head: [['Patient', 'Motif', 'Départ', 'Retour', 'Passages à ne pas facturer', 'Remarque']],
+    body: liste.length ? liste.map((a) => [
+      txtPdf(nomAbsence(a)), txtPdf(MOTIFS[a.motif]), txtPdf(texteDepart(a, true)), txtPdf(texteRetour(a, true)),
+      txtPdf(texteNonFacture(a).replace(/^Ne pas facturer /, '')), txtPdf(a.remarque || '')
+    ]) : [[{ content: 'Aucune absence ce mois-ci : tout est à facturer.', colSpan: 6 }]],
+    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
+    headStyles: { fillColor: ACCENT, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 50, fontStyle: 'bold' }, 1: { cellWidth: 28 }, 2: { cellWidth: 44 }, 3: { cellWidth: 44 }, 4: { cellWidth: 70, fontStyle: 'bold' } }
+  });
+  const y = doc.lastAutoTable.finalY + 6;
+  doc.setFontSize(8.5); doc.setTextColor(...GRIS);
+  doc.text(doc.splitTextToSize(txtPdf("Départ « avant le soin » : le soin de ce moment n'a pas été fait. Retour « avant le soin » : le soin de ce moment a été fait. "
+    + 'Les passages indiqués sont inclus ; seuls les passages habituels du patient sont concernés.'), L - 2 * M), M, Math.min(y, 196));
+  return new File([doc.output('blob')], `Absences ${libelleMois(mois)}.pdf`, { type: 'application/pdf' });
+}
+async function envoyerPdfAbsences() {
+  if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…'); await prechargerPdf(); }
+  const file = fabriquerPdfAbsences(moisAbsences());
+  if (await partagerFichier(file)) return;
+  S.pdfPret = file;
+  ouvrirSheet('PDF prêt', `<p class="aide">${esc(file.name)}</p><button class="btn primaire large" data-action="partager-pdf-pret">Envoyer ou enregistrer</button>`);
+}
+
+// =====================================================================
 // Sauvegarde complète : données + scans dans un ZIP, rappel hebdomadaire
 // =====================================================================
 const sauvegardeEnRetard = () => !api?.demo && !S.horsLigne && (!S.sauvegarde.quand || Date.now() - new Date(S.sauvegarde.quand).getTime() > 7 * 864e5);
@@ -2589,6 +2822,24 @@ const ACTIONS = {
     location.hash = ''; render();
   },
   'nouveau-patient': () => formPatient(),
+  'nouvelle-absence': (d) => formAbsence(null, d.tournee || ''),
+  'editer-absence': (d) => { const a = (S.absences || []).find((x) => x.id === d.id); if (a) formAbsence(a); },
+  'supprimer-absence': async (d) => {
+    const a = (S.absences || []).find((x) => x.id === d.id);
+    if (!a || !confirm(`Supprimer l'absence de ${nomAbsence(a)} (${MOTIFS[a.motif].toLowerCase()} du ${fmt(a.debut)}) ?`)) return;
+    await api.deleteAbsence(a.id);
+    S.absences = S.absences.filter((x) => x.id !== a.id);
+    toast('Absence supprimée'); S.garderScroll = true; render();
+  },
+  'mois-absences': (d) => { S.moisAbs = addMonths(`${moisAbsences()}-01`, Number(d.sens)).slice(0, 7); S.garderScroll = true; render(); },
+  'pdf-absences': () => envoyerPdfAbsences(),
+  'liste-tournee': () => formListeTournee(),
+  'editer-tournee': (d) => { const t = tourneeById(d.id); if (t) formTournee(t); },
+  'ajouter-tournee-patient': async (d) => {
+    const p = patientById(d.id);
+    await ajouterTournee({ nom: p.nom.toUpperCase(), prenom: p.prenom, patient_id: p.id, actif: true });
+    toast(`${nomPatient(p)} ajouté à la liste`); formListeTournee();
+  },
   'editer-patient': (d) => formPatient(patientById(d.id)),
   'supprimer-patient': async (d) => {
     const p = patientById(d.id);
@@ -2796,7 +3047,7 @@ const ACTIONS = {
 
 // Actions possibles sans réseau (consultation)
 const LECTURE_SEULE = new Set(['defiler', 'fermer-sheet', 'rafraichir', 'filtre', 'details-ligne', 'voir-ordonnance', 'fermer-visio', 'visio-choix',
-  'visio-agrandir', 'voir-photo', 'voir-courrier', 'visio-choix-courrier', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'deverrouiller', 'deconnexion']);
+  'visio-agrandir', 'voir-photo', 'voir-courrier', 'visio-choix-courrier', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'mois-absences', 'pdf-absences', 'deverrouiller', 'deconnexion']);
 document.addEventListener('click', async (e) => {
   const lien = e.target.closest('a[href]');
   if (lien && !lien.dataset.action) return;
@@ -2843,6 +3094,29 @@ const FORMS = {
   async rejoindre(f) {
     await api.rejoindre(val(f, 'code'), val(f, 'nom'));
     await connecte(S.user);
+  },
+  async absence(f) {
+    const a = lireAbsence(f);
+    if (!a.tournee_id) throw new Error('Choisis le patient');
+    if (a.retour && a.retour < a.debut) throw new Error('Le retour est avant le départ');
+    if (a.retour && soinsManques(a).aucun && !confirm('Avec ces horaires, aucun soin n\'est manqué. Enregistrer quand même ?')) return;
+    const r = await api.saveAbsence({ id: f.dataset.id || undefined, ...a });
+    S.absences = [...(S.absences || []).filter((x) => x.id !== r.id), r];
+    toast(f.dataset.id ? 'Absence modifiée' : 'Absence enregistrée');
+    S.garderScroll = true; render();
+  },
+  async tournee(f) {
+    const t = { id: f.dataset.id || undefined, nom: val(f, 'nom').toUpperCase(), prenom: val(f, 'prenom') || '' };
+    if (f.dataset.id) t.actif = f.elements.actif.checked;
+    else {
+      const double = (S.tournee || []).find((x) => x.nom.toUpperCase() === t.nom && normaliser(x.prenom) === normaliser(t.prenom));
+      if (double) throw new Error(`${nomTournee(double)} est déjà dans la liste${double.actif ? '' : ' (retiré du menu : touche son nom pour le remettre)'}`);
+      t.actif = true;
+    }
+    await ajouterTournee(t);
+    toast(f.dataset.id ? 'Patient modifié' : `${nomTournee(t)} ajouté à la liste`);
+    formListeTournee();
+    if (route()[0] === 'absences') { S.garderScroll = true; render({ garderSheet: true }); }
   },
   async patient(f) {
     const p = {
@@ -3070,6 +3344,7 @@ document.addEventListener('input', (e) => {
   }
   if (e.target.name === 'prescripteur' && e.target.form?.querySelector('#zone-archivage')) majArchivage(e.target.form);
   if (e.target.form?.dataset.form === 'recuperation') majFinPrevue();
+  if (e.target.form?.dataset.form === 'absence') majResumeAbsence(e.target.form);
   if (e.target.form?.dataset.form === 'choix-envoi' && e.target.name === 'patient_id') majChoixEnvoi(e.target.form);
   if (e.target.id === 'recherche') { S.recherche = e.target.value; $('#liste-patients').innerHTML = listePatientsHtml(); }
   if (e.target.id === 'saisie-med') {
@@ -3123,6 +3398,7 @@ document.addEventListener('change', (e) => {
   }
   if (/^p\d+_on$/.test(t.name || '') || /^arret_/.test(t.name || '')) majBoutonOrdo();
   if (t.id === 'envoi-pharmacie') majAdresseEnvoi();
+  if (t.form?.dataset.form === 'absence') majResumeAbsence(t.form);
   if (t.name === 'frequence') $$('.freq-bloc', t.form).forEach((b) => { b.hidden = b.dataset.freq !== t.value; });
   if (t.id === 'scan-patient' && S.scan) {
     const f = t.form;

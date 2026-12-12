@@ -67,7 +67,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 /* Barre d'onglets */
 .tabbar {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: var(--carte);
   background: color-mix(in srgb, var(--carte) 92%, transparent);
@@ -403,3 +403,21 @@ legend { font-size: 14px; color: var(--doux); margin-bottom: 4px; padding: 0; }
 .raccourcis-duree { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 6px; }
 .chip-btn { font: inherit; font-size: 13.5px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--trait); background: var(--carte); color: var(--texte); cursor: pointer; }
 .pense-bete.suspendus h3 { color: var(--rouge); }
+
+/* Absences (feuille de facturation) */
+.mois-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.mois-nav h2 { margin: 0; text-align: center; flex: 1; font-size: 17px; }
+.mois-nav h2::first-letter { text-transform: uppercase; }
+.ligne-absence { align-items: flex-start; }
+.ligne-absence .badge { margin-top: 2px; }
+.non-facture { font-size: 14px; font-weight: 600; margin-top: 3px; }
+.resume-absence { margin: 6px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--accent-clair); color: var(--accent); font-weight: 600; font-size: 15px; }
+.resume-absence:empty { display: none; }
+.resume-absence.txt-orange { background: var(--orange-clair); color: var(--orange); }
+.resume-absence.txt-rouge { background: var(--rouge-clair); color: var(--rouge); }
+.bloc-absence { border-top: 1px solid var(--trait); padding-top: 8px; }
+.bloc-absence h3 { margin: 0 0 4px; font-size: 15px; }
+main > .btn.large:first-child { margin-bottom: 12px; }
+.tabbar a span { white-space: nowrap; letter-spacing: -.2px; }
+@media (max-width: 400px) { .tabbar a span { font-size: 10.5px; } }
+label[hidden] { display: none; }

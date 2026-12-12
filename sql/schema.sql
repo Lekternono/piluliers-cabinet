@@ -419,3 +419,13 @@ create table if not exists public.courriers (
   created_at timestamptz not null default now(), created_by uuid default auth.uid()
 );
 -- RLS membres (courriers_membres), journal (journal_courriers), temps réel
+
+-- ---------------------------------------------------------------------
+-- Décembre 2026 (migration absences_facturation) : remplace la feuille mensuelle de la secrétaire
+-- patients_tournee : patients vus chaque jour (menu déroulant), lien facultatif vers la fiche pilulier
+-- absences : motif (hospitalisation, vacances, consultation, autre), départ et retour au passage près
+--   (date + matin/midi/soir + avant/après le soin). Départ avant le soin = soin non fait ;
+--   retour avant le soin = soin fait. Retour vide = non connu.
+-- RLS membres, journal, temps réel ; patients_maj() tient updated_at / updated_by.
+-- Liste de départ : feuille du cabinet du 06/11/2026 (70 patients).
+-- ---------------------------------------------------------------------

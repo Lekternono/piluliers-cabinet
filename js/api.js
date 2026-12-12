@@ -127,6 +127,26 @@ export function createApi(url, key) {
       ok(await sb.from('courriers').delete().eq('id', c.id));
       if (c.pages?.length) await sb.storage.from('documents').remove(c.pages);
     },
+    // Absences (feuille de facturation) et liste des patients vus chaque jour
+    async tournee() {
+      return ok(await sb.from('patients_tournee').select('*').order('nom').order('prenom'));
+    },
+    async saveTournee(t) {
+      const { id, created_at, created_by, updated_at, updated_by, ...champs } = t;
+      if (id) return ok(await sb.from('patients_tournee').update(champs).eq('id', id).select().single());
+      return ok(await sb.from('patients_tournee').insert(champs).select().single());
+    },
+    async absences() {
+      return ok(await sb.from('absences').select('*').order('debut', { ascending: false }).limit(5000));
+    },
+    async saveAbsence(a) {
+      const { id, created_at, created_by, updated_at, updated_by, ...champs } = a;
+      if (id) return ok(await sb.from('absences').update(champs).eq('id', id).select().single());
+      return ok(await sb.from('absences').insert(champs).select().single());
+    },
+    async deleteAbsence(id) {
+      ok(await sb.from('absences').delete().eq('id', id));
+    },
     async supprimerFichiers(paths) {
       try { if (paths.length) await sb.storage.from('documents').remove(paths); } catch { /* fichier déjà absent */ }
     },
@@ -134,7 +154,7 @@ export function createApi(url, key) {
     // Changements faits par les collègues, en direct (filtrés par les règles d'accès)
     ecouter(cb) {
       const canal = sb.channel('cabinet-' + Math.random().toString(36).slice(2));
-      for (const table of ['patients', 'lignes', 'ordonnances', 'pharmacies', 'membres', 'delivrances', 'courriers']) {
+      for (const table of ['patients', 'lignes', 'ordonnances', 'pharmacies', 'membres', 'delivrances', 'courriers', 'patients_tournee', 'absences']) {
         canal.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => cb(p));
       }
       canal.subscribe();
@@ -181,11 +201,12 @@ export function createApi(url, key) {
     },
 
     async exportAll() {
-      const [patients, lignes, ordonnances, membres, pharmacies, journal, delivrances, courriers] = await Promise.all([
+      const [patients, lignes, ordonnances, membres, pharmacies, journal, delivrances, courriers, patients_tournee, absences] = await Promise.all([
         this.patients(), this.lignes(), this.ordonnances(), this.membres(), this.pharmacies(),
-        sb.from('journal').select('*').order('quand', { ascending: false }).limit(20000).then(ok), this.delivrances(), this.courriers()
+        sb.from('journal').select('*').order('quand', { ascending: false }).limit(20000).then(ok), this.delivrances(), this.courriers(),
+        this.tournee(), this.absences()
       ]);
-      return { exporte_le: new Date().toISOString(), membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, journal };
+      return { exporte_le: new Date().toISOString(), membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, patients_tournee, absences, journal };
     },
     async clePubliqueNotifications() {
       return ok(await sb.rpc('cle_publique_notifications'));
