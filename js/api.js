@@ -245,6 +245,14 @@ export function createApi(url, key) {
       const r = ok(await sb.rpc('etat_sauvegarde'));
       return r?.[0] || { quand: null, par: null };
     },
+    // Sauvegarde automatique du NAS : dernier passage et dernier passage réussi
+    async etatSauvegardeNas() {
+      const [dernier, dernierOk] = await Promise.all([
+        sb.from('sauvegardes_nas').select('*').order('created_at', { ascending: false }).limit(1).then(ok),
+        sb.from('sauvegardes_nas').select('*').eq('ok', true).order('created_at', { ascending: false }).limit(1).then(ok)
+      ]);
+      return { dernier: dernier[0] || null, dernierOk: dernierOk[0] || null };
+    },
     async noterSauvegarde() {
       ok(await sb.rpc('noter_sauvegarde'));
     }

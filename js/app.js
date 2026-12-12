@@ -118,7 +118,7 @@ const S = {
   user: null, moi: null, membres: new Map(),
   patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [], pansements: [],
   fiche: null, prep: {}, photos: new Map(), pagesForm: null, visio: null,
-  sauvegarde: { quand: null, par: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
+  sauvegarde: { quand: null, par: null }, nas: { dernier: null, dernierOk: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
   filtre: 'actifs', recherche: '', authMode: 'connexion', authMessage: '',
   verrouille: false, recuperation: false, masqueLe: 0
 };
@@ -256,6 +256,11 @@ async function charger({ silencieux = false } = {}) {
     S.chargeLe = Date.now();
     S.horsLigne = null;
     api.etatSauvegarde().then((x) => { S.sauvegarde = x || S.sauvegarde; }).catch(() => {});
+    if (api.etatSauvegardeNas) api.etatSauvegardeNas().then((x) => {
+      const avant = `${S.nas.dernier?.id}-${S.nas.dernierOk?.id}`;
+      S.nas = x || S.nas;
+      if (avant !== `${S.nas.dernier?.id}-${S.nas.dernierOk?.id}` && ['accueil', 'reglages'].includes(route()[0])) { S.garderScroll = true; render({ garderSheet: true }); }
+    }).catch(() => {});
     sauverCopie();
     chargerMolecules().then(sauverCopie);
     setTimeout(prechargerScans, 3000);
@@ -635,8 +640,10 @@ function vueAccueil() {
       </div>
     </div>`;
 
-  let html = sauvegardeEnRetard() && S.patients.length
-    ? `<a class="bandeau orange rappel-sauvegarde" href="#/reglages">${texteSauvegarde()} · <b>Sauvegarder</b></a>` : '';
+  let html = nasEnRetard() && !api?.demo
+    ? `<a class="bandeau orange rappel-sauvegarde" href="#/reglages">La sauvegarde automatique ne fonctionne plus depuis ${S.nas.dernierOk ? quandCourt(S.nas.dernierOk.created_at).replace(/ à .*/, '') : 'son installation'} · <b>prévenir qui gère le NAS</b></a>`
+    : sauvegardeEnRetard() && S.patients.length
+      ? `<a class="bandeau orange rappel-sauvegarde" href="#/reglages">${texteSauvegarde()} · <b>Sauvegarder</b></a>` : '';
 
   // Rubriques vides : une seule ligne « ✓ », pour garder la page courte
   const vide = (titre, texte) => `<div class="tdb-ok">✓ <b>${titre}</b> · ${texte}</div>`;
@@ -1396,9 +1403,11 @@ function vueReglages() {
 
     <section class="carte" id="sauvegarde">
       <h2>Sauvegarde</h2>
-      <p class="${sauvegardeEnRetard() ? 'txt-orange' : 'sous'}">${texteSauvegarde()}</p>
-      <button class="btn primaire large" data-action="sauvegarder">Sauvegarde complète (données + scans)</button>
-      <p class="aide">Un fichier ZIP : toutes les fiches, les traitements (tableau lisible dans Excel), l'historique et les scans des ordonnances rangés par patient. À enregistrer dans Fichiers puis sur le NAS ou un Drive. L'hébergement gratuit ne garde aucune sauvegarde : c'est la seule copie de secours. Une fois par semaine suffit.</p>
+      <p class="${nasEnRetard() ? 'txt-orange' : nasInstalle() ? 'txt-vert' : 'sous'}">${nasEnRetard() ? '⚠ ' : nasInstalle() ? '✓ ' : ''}${esc(texteNas())}</p>
+      ${nasInstalle() ? '<p class="aide">Chaque nuit, le NAS copie la base, les comptes et tous les scans (jamais effacés), puis une copie chiffrée part sur Dropbox.</p>' : ''}
+      <p class="${sauvegardeEnRetard() ? 'txt-orange' : 'sous'}">${texteSauvegarde().replace('Dernière sauvegarde', 'Dernier fichier ZIP').replace('Aucune sauvegarde complète', 'Aucun fichier ZIP')}</p>
+      <button class="btn ${nasInstalle() ? '' : 'primaire '}large" data-action="sauvegarder">Sauvegarde complète (données + scans)</button>
+      <p class="aide">Un fichier ZIP lisible sans l'appli : toutes les fiches, les traitements (tableau Excel), l'historique et les scans rangés par patient. ${nasInstalle() ? "Utile pour une copie ponctuelle, par exemple avant un changement important." : "Tant que la sauvegarde automatique n'est pas installée, c'est la seule copie de secours : une fois par semaine."}</p>
     </section>
 
     <section class="carte">
@@ -2448,7 +2457,19 @@ async function envoyerPdfAbsences() {
 // =====================================================================
 // Sauvegarde complète : données + scans dans un ZIP, rappel hebdomadaire
 // =====================================================================
-const sauvegardeEnRetard = () => !api?.demo && !S.horsLigne && (!S.sauvegarde.quand || Date.now() - new Date(S.sauvegarde.quand).getTime() > 7 * 864e5);
+// Sauvegarde automatique du NAS (chaque nuit) : quand elle est installée, elle remplace le rappel du ZIP hebdomadaire
+const nasInstalle = () => !!S.nas?.dernier;
+const nasEnRetard = () => nasInstalle() && (!S.nas.dernierOk || Date.now() - new Date(S.nas.dernierOk.created_at).getTime() > 48 * 36e5);
+const quandCourt = (iso) => { const d = new Date(iso); const j = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
+  return `${j === 0 ? "aujourd'hui" : j === 1 ? 'hier' : `le ${fmt(ymd(d))}`} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`; };
+function texteNas() {
+  if (!nasInstalle()) return 'Sauvegarde automatique du NAS : pas encore installée';
+  const o = S.nas.dernierOk, d = S.nas.dernier;
+  if (!o) return `Sauvegarde automatique du NAS en échec (${quandCourt(d.created_at)}${d.message ? ` : ${d.message}` : ''})`;
+  const base = `Sauvegarde automatique ${quandCourt(o.created_at)} · ${o.fichiers ?? 0} scans · ${o.taille_mo ?? 0} Mo`;
+  return d.id !== o.id ? `${base} · échec ${quandCourt(d.created_at)}${d.message ? ` (${d.message})` : ''}` : base;
+}
+const sauvegardeEnRetard = () => !api?.demo && !S.horsLigne && !nasInstalle() && (!S.sauvegarde.quand || Date.now() - new Date(S.sauvegarde.quand).getTime() > 7 * 864e5);
 function texteSauvegarde() {
   const q = S.sauvegarde.quand;
   if (!q) return 'Aucune sauvegarde complète pour l\'instant';
