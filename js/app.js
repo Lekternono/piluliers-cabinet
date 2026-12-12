@@ -116,7 +116,7 @@ let api = null;
 const S = {
   configure: !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_KEY),
   user: null, moi: null, membres: new Map(),
-  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [],
+  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [], pansements: [],
   fiche: null, prep: {}, photos: new Map(), pagesForm: null, visio: null,
   sauvegarde: { quand: null, par: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
   filtre: 'actifs', recherche: '', authMode: 'connexion', authMessage: '',
@@ -175,7 +175,7 @@ function sauverCopie() {
   try {
     localStorage.setItem(CLE_COPIE, JSON.stringify({
       quand: Date.now(), user: S.user, moi: S.moi, membres: [...S.membres.entries()],
-      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers, tournee: S.tournee, absences: S.absences,
+      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers, tournee: S.tournee, absences: S.absences, pansements: S.pansements,
       molecules: [...S.molecules.entries()], cisDeduit: [...S.cisDeduit.entries()]
     }));
   } catch { /* mémoire du téléphone pleine : on garde la copie précédente */ }
@@ -185,7 +185,7 @@ function lireCopie() {
 }
 function appliquerCopie(c) {
   S.membres = new Map(c.membres || []);
-  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [], tournee: c.tournee || [], absences: c.absences || [] });
+  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [], tournee: c.tournee || [], absences: c.absences || [], pansements: c.pansements || [] });
   S.molecules = new Map(c.molecules || []); S.cisDeduit = new Map(c.cisDeduit || []);
   S.horsLigne = c.quand;
 }
@@ -226,7 +226,7 @@ async function prechargerScans() {
 }
 
 function reinitialiser() {
-  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null });
+  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], pansements: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null });
   S.membres = new Map(); S.photos = new Map();
 }
 
@@ -247,12 +247,12 @@ async function connecte(user) {
 
 async function charger({ silencieux = false } = {}) {
   try {
-    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences] = await Promise.all([
+    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences, pansements] = await Promise.all([
       api.membres(), api.patients(), api.lignes(), api.ordonnances(), api.pharmacies(), api.delivrances().catch(() => []), api.courriers().catch(() => []),
-      api.tournee().catch(() => []), api.absences().catch(() => [])
+      api.tournee().catch(() => []), api.absences().catch(() => []), api.pansements().catch(() => [])
     ]);
     S.membres = new Map(membres.map((m) => [m.user_id, m.nom]));
-    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences });
+    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences, pansements });
     S.chargeLe = Date.now();
     S.horsLigne = null;
     api.etatSauvegarde().then((x) => { S.sauvegarde = x || S.sauvegarde; }).catch(() => {});
@@ -406,7 +406,7 @@ function shell({ titre, retour, corps, actions = '', nav = true, onglet = '', cl
   <nav class="tabbar">
     <a href="#/accueil" class="${onglet === 'accueil' ? 'actif' : ''}">${ICON.tableau}${nbUrgences() ? `<i class="pastille-onglet">${nbUrgences()}</i>` : ''}<span>Tableau de bord</span></a>
     <a href="#/patients" class="${onglet === 'patients' ? 'actif' : ''}">${ICON.patients}<span>Patients</span></a>
-    <a href="#/absences" class="${onglet === 'absences' ? 'actif' : ''}">${ICON.absence}<span>Absences</span></a>
+    <a href="#/absences" class="${onglet === 'absences' ? 'actif' : ''}">${ICON.absence}<span>Secrétaire</span></a>
     <a href="#/reglages" class="${onglet === 'reglages' ? 'actif' : ''}">${ICON.reglages}<span>Réglages</span></a>
   </nav>` : ''}`;
 }
@@ -2173,31 +2173,79 @@ function ligneCompacteAbsence(a, suffixe = '') {
 
 function vueAbsences() {
   const liste = enCoursListe();
+  const pans = pansementsEnCours();
   const nbRentres = liste.filter(rentre).length;
-  const pl = nbRentres > 1 ? 's' : '';
-  const dernierEnvoi = (S.absences || []).map((a) => a.envoyee_le).filter(Boolean).sort().pop();
+  const nbFinis = pans.filter(pansementFini).length;
+  const dernierEnvoi = [...(S.absences || []), ...(S.pansements || [])].map((a) => a.envoyee_le).filter(Boolean).sort().pop();
   const archives = transmises();
+  const pansArchives = pansementsTransmis();
+  const sorties = [nbRentres ? `${nbRentres} patient${nbRentres > 1 ? 's' : ''} rentré${nbRentres > 1 ? 's' : ''}` : '',
+    nbFinis ? `${nbFinis} pansement${nbFinis > 1 ? 's' : ''} terminé${nbFinis > 1 ? 's' : ''}` : ''].filter(Boolean).join(' et ');
   const corps = `
-    <button class="btn primaire large" data-action="nouvelle-absence">＋ Déclarer une absence</button>
+    <div class="deux boutons-abs">
+      <button class="btn primaire large" data-action="nouvelle-absence">＋ Absence</button>
+      <button class="btn primaire large" data-action="nouveau-pansement">＋ Pansement</button>
+    </div>
     <section class="carte">
-      <h2>Liste en cours <span class="compteur">${liste.length}</span></h2>
+      <h2>Absences en cours <span class="compteur">${liste.length}</span></h2>
       ${liste.length ? `<div class="liste-abs">${liste.map((a) => ligneCompacteAbsence(a)).join('')}</div>
         <p class="legende-abs"><span class="l-rentre">✓ rentré</span> sort de la liste à l'envoi · <span class="l-ouverte">→ ?</span> retour non connu</p>`
         : '<p class="vide">Aucun patient absent.</p>'}
-      <button class="btn large" data-action="pdf-absences" ${liste.length ? '' : 'disabled'}>Envoyer la liste à la secrétaire (PDF)</button>
-      <p class="aide">${dernierEnvoi ? `Dernier envoi le ${fmt(localDate(dernierEnvoi))}. ` : ''}${nbRentres
-        ? `Après l'envoi, ${nbRentres} patient${pl} rentré${pl} quitte${nbRentres > 1 ? 'nt' : ''} la liste. Les absents restent jusqu'à leur retour.`
-        : "Les patients encore absents restent dans la liste jusqu'à leur retour."}</p>
     </section>
-    ${archives.length ? `<details class="carte"><summary><h2>Déjà transmis <span class="compteur">${archives.length}</span></h2></summary>
-      <p class="aide">Patients rentrés, sortis de la liste après envoi. Touche une ligne pour la corriger ou la remettre dans la liste en cours.</p>
-      <div class="liste-abs">${archives.slice(0, 60).map((a) => ligneCompacteAbsence(a, `<small> · envoyé ${jj(localDate(a.transmise_le))}</small>`)).join('')}</div></details>` : ''}
+    <section class="carte">
+      <h2>Pansements en cours <span class="compteur">${pans.length}</span></h2>
+      ${pans.length ? `<div class="liste-abs">${pans.map((p) => lignePansement(p)).join('')}</div>
+        <p class="legende-abs"><span class="l-rentre">✓ terminé</span> sort de la liste à l'envoi · « depuis le » : fin pas encore connue</p>`
+        : '<p class="vide">Aucun pansement en cours.</p>'}
+    </section>
+    <section class="carte">
+      <button class="btn primaire large" data-action="pdf-absences" ${liste.length || pans.length ? '' : 'disabled'}>Envoyer la feuille à la secrétaire (PDF)</button>
+      <p class="aide">${dernierEnvoi ? `Dernier envoi le ${fmt(localDate(dernierEnvoi))}. ` : ''}${sorties
+        ? `Après l'envoi, ${sorties} quitte${nbRentres + nbFinis > 1 ? 'nt' : ''} la liste. Le reste y demeure.`
+        : 'Les absences et pansements en cours restent dans la liste après l\'envoi.'}</p>
+    </section>
+    ${archives.length || pansArchives.length ? `<details class="carte"><summary><h2>Déjà transmis <span class="compteur">${archives.length + pansArchives.length}</span></h2></summary>
+      <p class="aide">Sortis de la liste après envoi. Touche une ligne pour la corriger ou la remettre dans la liste en cours.</p>
+      ${archives.length ? `<h3>Absences</h3><div class="liste-abs">${archives.slice(0, 60).map((a) => ligneCompacteAbsence(a, `<small> · envoyé ${jj(localDate(a.transmise_le))}</small>`)).join('')}</div>` : ''}
+      ${pansArchives.length ? `<h3>Pansements</h3><div class="liste-abs">${pansArchives.slice(0, 60).map((p) => lignePansement(p, `<small> · envoyé ${jj(localDate(p.transmise_le))}</small>`)).join('')}</div>` : ''}
+    </details>` : ''}
     <section class="carte liste">
       <button class="ligne-liste bouton-liste" data-action="liste-tournee"><div><strong>Patients suivis chaque jour</strong>
         <div class="sous">${(S.tournee || []).filter((t) => t.actif).length} dans le menu déroulant · ajouter, corriger, retirer</div></div><span class="chevron">›</span></button>
     </section>`;
-  return { titre: 'Absences', onglet: 'absences', corps,
-    actions: '<button class="btn-icone plus" data-action="nouvelle-absence" aria-label="Nouvelle absence">＋</button>' };
+  return { titre: 'Feuille secrétaire', onglet: 'absences', corps };
+}
+
+// Pansements en cours (pense-bête de la feuille secrétaire) : facturés en plus des soins courants
+// jusqu'à la date de fin incluse ; un pansement terminé sort de la liste au prochain envoi
+const pansementsEnCours = () => (S.pansements || []).filter((p) => !p.transmise_le).sort(triAbsences);
+const pansementsTransmis = () => (S.pansements || []).filter((p) => p.transmise_le)
+  .sort((x, y) => y.transmise_le.localeCompare(x.transmise_le) || triAbsences(x, y));
+const pansementFini = (p) => !!p.fin && p.fin <= today();
+const datesPansement = (p) => (p.fin ? (p.fin === p.debut ? jj(p.debut) : `${jj(p.debut)} → ${jj(p.fin)}`) : `depuis le ${jj(p.debut)}`);
+function lignePansement(p, suffixe = '') {
+  const etat = p.transmise_le ? 'archivee' : pansementFini(p) ? 'rentre' : '';
+  return `<button class="ligne-abs ligne-pan ${etat}" data-action="editer-pansement" data-id="${p.id}">
+    <span class="abs-nom">${esc(nomAbsence(p))}<small>${esc(p.soin)}</small></span><span class="abs-dates">${esc(datesPansement(p))}${suffixe}</span></button>`;
+}
+function formPansement(p = null) {
+  const x = p || { tournee_id: '', soin: '', debut: today(), fin: '' };
+  const liste = tourneeTriee().filter((t) => t.actif || t.id === x.tournee_id);
+  ouvrirSheet(p ? 'Modifier le pansement' : 'Nouveau pansement', `
+    <form data-form="pansement" data-id="${p?.id || ''}">
+      <label>Patient *<select name="tournee_id" required>${opt('', 'Choisir le patient…', x.tournee_id)}${liste.map((t) => opt(t.id, nomTournee(t), x.tournee_id)).join('')}</select></label>
+      <label>Pansement *<input name="soin" required maxlength="300" value="${esc(x.soin)}" placeholder="ex. ulcère jambe gauche, AMI4, 1 jour sur 2"></label>
+      <div class="deux">
+        <label>Début *<input name="debut" type="date" required value="${esc(x.debut)}"></label>
+        <label>Fin<input name="fin" type="date" value="${esc(x.fin || '')}"></label>
+      </div>
+      <p class="aide">La secrétaire facture le pansement en plus des soins habituels jusqu'à la date de fin incluse. Fin vide = pansement en cours : la noter dès qu'elle est connue.</p>
+      ${p?.transmise_le ? `<div class="bandeau-transmise">Fin envoyée à la secrétaire le ${fmt(localDate(p.transmise_le))}, sorti de la liste en cours.
+        Une modification le remet dans la liste, pour que la secrétaire reçoive la correction.
+        <button class="lien petit" type="button" data-action="remettre-pansement" data-id="${p.id}">Remettre dans la liste sans rien changer</button></div>` : ''}
+      <button class="btn primaire large" type="submit">Enregistrer</button>
+      ${p ? `<button class="btn danger large" type="button" data-action="supprimer-pansement" data-id="${p.id}">Supprimer le pansement</button>` : ''}
+    </form>`);
 }
 
 const optionsSoin = (sel, retour) => retour
@@ -2295,40 +2343,63 @@ async function ajouterTournee(t) {
 }
 
 // PDF de la liste en cours pour la secrétaire
-function fabriquerPdfAbsences(liste) {
+function fabriquerPdfAbsences(liste, pans = []) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
   const L = 297, M = 12;
   const ACCENT = [38, 99, 140], GRIS = [95, 95, 95], VERT = [22, 120, 70], ORANGE = [180, 100, 0];
   doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...ACCENT);
-  doc.text(txtPdf(`Patients absents – liste du ${fmt(today())}`), M, 16);
+  doc.text(txtPdf(`Feuille de facturation – ${fmt(today())}`), M, 16);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...GRIS);
-  doc.text(txtPdf(`${CONFIG.CABINET} · à ne pas facturer`), M, 22);
+  doc.text(txtPdf(`${CONFIG.CABINET} · absences à ne pas facturer et pansements en cours`), M, 22);
   doc.text(txtPdf(`Envoyée par ${S.moi?.nom || ''}`), L - M, 16, { align: 'right' });
   const statut = (a) => (rentre(a) ? 'Rentré' : a.retour ? `Absent, retour prévu le ${jj(a.retour)}` : 'Absent, retour non connu');
+  const titreBloc = (t, y) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...ACCENT); doc.text(txtPdf(t), M, y); };
+  const deja = (x) => (x.envoyee_le ? `déjà sur la liste du ${jj(localDate(x.envoyee_le))}` : 'nouveau');
+  titreBloc('Patients absents : passages à ne pas facturer', 32);
   doc.autoTable({
-    startY: 27, margin: { left: M, right: M },
+    startY: 35, margin: { left: M, right: M },
     head: [['Patient', 'Motif', 'Départ', 'Retour', 'Passages à ne pas facturer', 'Statut', 'Remarque']],
-    body: liste.map((a) => [
+    body: !liste.length ? [[{ content: 'Aucun patient absent.', colSpan: 7 }]] : liste.map((a) => [
       txtPdf(nomAbsence(a)), txtPdf(MOTIFS[a.motif]), txtPdf(texteDepart(a, true)), txtPdf(texteRetour(a, true)),
       txtPdf(texteNonFacture(a).replace(/^Ne pas facturer /, '')), txtPdf(statut(a)),
-      txtPdf([a.envoyee_le ? `déjà sur la liste du ${jj(localDate(a.envoyee_le))}` : 'nouveau', a.remarque].filter(Boolean).join(' · '))
+      txtPdf([deja(a), a.remarque].filter(Boolean).join(' · '))
     ]),
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
     headStyles: { fillColor: ACCENT, textColor: 255, fontStyle: 'bold' },
     columnStyles: { 0: { cellWidth: 45, fontStyle: 'bold' }, 1: { cellWidth: 25 }, 2: { cellWidth: 38 }, 3: { cellWidth: 38 }, 4: { cellWidth: 60, fontStyle: 'bold' }, 5: { cellWidth: 32 } },
     didParseCell: (h) => {
-      if (h.section !== 'body' || h.column.index !== 5) return;
+      if (h.section !== 'body' || h.column.index !== 5 || !liste.length) return;
       const a = liste[h.row.index];
       h.cell.styles.textColor = rentre(a) ? VERT : a.retour ? 20 : ORANGE;
+      h.cell.styles.fontStyle = 'bold';
+    }
+  });
+  let yp = doc.lastAutoTable.finalY + 10;
+  if (yp > 175) { doc.addPage(); yp = 18; }
+  titreBloc('Pansements en cours : à facturer en plus des soins habituels', yp);
+  const statutPan = (p) => (pansementFini(p) ? `Terminé le ${jj(p.fin)} : arrêter la facturation` : p.fin ? `Fin prévue le ${jj(p.fin)}` : 'En cours');
+  doc.autoTable({
+    startY: yp + 3, margin: { left: M, right: M },
+    head: [['Patient', 'Pansement', 'Début', 'Fin', 'Statut', 'Remarque']],
+    body: !pans.length ? [[{ content: 'Aucun pansement en cours.', colSpan: 6 }]] : pans.map((p) => [
+      txtPdf(nomAbsence(p)), txtPdf(p.soin), fmt(p.debut), p.fin ? fmt(p.fin) : 'non connue', txtPdf(statutPan(p)), txtPdf(deja(p))
+    ]),
+    styles: { font: 'helvetica', fontSize: 9, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
+    headStyles: { fillColor: ACCENT, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 45, fontStyle: 'bold' }, 1: { cellWidth: 80 }, 2: { cellWidth: 24 }, 3: { cellWidth: 24 }, 4: { cellWidth: 60 } },
+    didParseCell: (h) => {
+      if (h.section !== 'body' || h.column.index !== 4 || !pans.length) return;
+      const p = pans[h.row.index];
+      h.cell.styles.textColor = pansementFini(p) ? [180, 35, 35] : 20;
       h.cell.styles.fontStyle = 'bold';
     }
   });
   const y = doc.lastAutoTable.finalY + 6;
   doc.setFontSize(8.5); doc.setTextColor(...GRIS);
   doc.text(doc.splitTextToSize(txtPdf("Départ « avant le soin » : le soin de ce moment n'a pas été fait. Retour « avant le soin » : le soin de ce moment a été fait. "
-    + "Les passages indiqués sont inclus ; seuls les passages habituels du patient sont concernés. Les patients encore absents figureront à nouveau sur la prochaine liste."), L - 2 * M), M, Math.min(y, 196));
-  return new File([doc.output('blob')], `Absences ${fmt(today()).replace(/\//g, '-')}.pdf`, { type: 'application/pdf' });
+    + "Les passages indiqués sont inclus ; seuls les passages habituels du patient sont concernés. Pansements : à facturer jusqu'à la date de fin incluse. Ce qui est encore en cours figurera à nouveau sur la prochaine feuille."), L - 2 * M), M, Math.min(y, 196));
+  return new File([doc.output('blob')], `Feuille secretaire ${fmt(today()).replace(/\//g, '-')}.pdf`, { type: 'application/pdf' });
 }
 // Partage avec résultat : 'envoye', 'annule' (feuille de partage fermée), 'refuse' (geste trop ancien sur iPhone), 'telecharge'
 async function partagerPdfEtat(file) {
@@ -2342,29 +2413,36 @@ async function partagerPdfEtat(file) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   return 'telecharge';
 }
-async function suiteEnvoiAbsences(etat, liste) {
+async function suiteEnvoiAbsences(etat, liste, pans = []) {
   if (etat === 'annule') { toast("Envoi annulé : la liste n'a pas changé"); return; }
   if (etat === 'refuse') {
-    S.envoiAbs = { file: S.envoiAbs?.file, liste };
+    S.envoiAbs = { file: S.envoiAbs?.file, liste, pans };
     ouvrirSheet('PDF prêt', `<p class="aide">${esc(S.envoiAbs.file.name)}</p><button class="btn primaire large" data-action="partager-absences-pret">Envoyer à la secrétaire</button>`);
     return;
   }
-  if (etat === 'telecharge' && !confirm("PDF enregistré. Confirmes-tu l'envoi à la secrétaire ? Les patients rentrés sortiront de la liste en cours.")) return;
+  if (etat === 'telecharge' && !confirm("PDF enregistré. Confirmes-tu l'envoi à la secrétaire ? Les patients rentrés et les pansements terminés sortiront de la liste en cours.")) return;
   fermerSheet();
   const archives = liste.filter(rentre).map((a) => a.id);
-  const maj = await api.transmettreAbsences(liste.map((a) => a.id), archives, S.user.id);
-  const parId = new Map(maj.map((a) => [a.id, a]));
-  S.absences = S.absences.map((a) => parId.get(a.id) || a);
-  toast(archives.length ? `Liste envoyée · ${archives.length} patient${archives.length > 1 ? 's' : ''} rentré${archives.length > 1 ? 's' : ''} retiré${archives.length > 1 ? 's' : ''}` : 'Liste envoyée');
+  const finis = pans.filter(pansementFini).map((p) => p.id);
+  if (liste.length) {
+    const maj = new Map((await api.transmettreAbsences(liste.map((a) => a.id), archives, S.user.id)).map((a) => [a.id, a]));
+    S.absences = S.absences.map((a) => maj.get(a.id) || a);
+  }
+  if (pans.length) {
+    const maj = new Map((await api.transmettrePansements(pans.map((p) => p.id), finis, S.user.id)).map((p) => [p.id, p]));
+    S.pansements = S.pansements.map((p) => maj.get(p.id) || p);
+  }
+  const n = archives.length + finis.length;
+  toast(n ? `Feuille envoyée · ${n} ligne${n > 1 ? 's' : ''} retirée${n > 1 ? 's' : ''} de la liste` : 'Feuille envoyée');
   S.garderScroll = true; render();
 }
 async function envoyerPdfAbsences() {
-  const liste = enCoursListe();
-  if (!liste.length) { toast('Aucun patient dans la liste en cours'); return; }
+  const liste = enCoursListe(), pans = pansementsEnCours();
+  if (!liste.length && !pans.length) { toast('Rien dans la liste en cours'); return; }
   if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…'); await prechargerPdf(); }
-  const file = fabriquerPdfAbsences(liste);
-  S.envoiAbs = { file, liste };
-  await suiteEnvoiAbsences(await partagerPdfEtat(file), liste);
+  const file = fabriquerPdfAbsences(liste, pans);
+  S.envoiAbs = { file, liste, pans };
+  await suiteEnvoiAbsences(await partagerPdfEtat(file), liste, pans);
 }
 
 // =====================================================================
@@ -2862,7 +2940,21 @@ const ACTIONS = {
     toast('Absence supprimée'); S.garderScroll = true; render();
   },
   'pdf-absences': () => envoyerPdfAbsences(),
-  'partager-absences-pret': async () => { if (S.envoiAbs?.file) await suiteEnvoiAbsences(await partagerPdfEtat(S.envoiAbs.file), S.envoiAbs.liste); },
+  'nouveau-pansement': () => formPansement(),
+  'editer-pansement': (d) => { const p = (S.pansements || []).find((x) => x.id === d.id); if (p) formPansement(p); },
+  'supprimer-pansement': async (d) => {
+    const p = (S.pansements || []).find((x) => x.id === d.id);
+    if (!p || !confirm(`Supprimer le pansement de ${nomAbsence(p)} ? Pour un pansement arrêté, indique plutôt sa date de fin.`)) return;
+    await api.deletePansement(p.id);
+    S.pansements = S.pansements.filter((x) => x.id !== p.id);
+    toast('Pansement supprimé'); S.garderScroll = true; render();
+  },
+  'remettre-pansement': async (d) => {
+    const r = await api.savePansement({ id: d.id, transmise_le: null, transmise_par: null });
+    S.pansements = S.pansements.map((p) => (p.id === r.id ? r : p));
+    toast('Remis dans la liste en cours'); S.garderScroll = true; render();
+  },
+  'partager-absences-pret': async () => { if (S.envoiAbs?.file) await suiteEnvoiAbsences(await partagerPdfEtat(S.envoiAbs.file), S.envoiAbs.liste, S.envoiAbs.pans); },
   'remettre-absence': async (d) => {
     const r = await api.saveAbsence({ id: d.id, transmise_le: null, transmise_par: null });
     S.absences = S.absences.map((a) => (a.id === r.id ? r : a));
@@ -3141,6 +3233,18 @@ const FORMS = {
     const r = await api.saveAbsence({ id: f.dataset.id || undefined, ...a });
     S.absences = [...(S.absences || []).filter((x) => x.id !== r.id), r];
     toast(corrigee ? 'Absence corrigée : remise dans la liste en cours' : f.dataset.id ? 'Absence modifiée' : 'Absence enregistrée');
+    S.garderScroll = true; render();
+  },
+  async pansement(f) {
+    const p = { tournee_id: val(f, 'tournee_id'), soin: val(f, 'soin'), debut: val(f, 'debut'), fin: val(f, 'fin') };
+    if (!p.tournee_id) throw new Error('Choisis le patient');
+    if (p.fin && p.fin < p.debut) throw new Error('La fin est avant le début');
+    const avant = (S.pansements || []).find((x) => x.id === f.dataset.id);
+    const corrige = avant?.transmise_le && Object.keys(p).some((k) => (avant[k] ?? null) !== (p[k] ?? null));
+    if (corrige) Object.assign(p, { transmise_le: null, transmise_par: null });
+    const r = await api.savePansement({ id: f.dataset.id || undefined, ...p });
+    S.pansements = [...(S.pansements || []).filter((x) => x.id !== r.id), r];
+    toast(corrige ? 'Pansement corrigé : remis dans la liste en cours' : f.dataset.id ? 'Pansement modifié' : 'Pansement enregistré');
     S.garderScroll = true; render();
   },
   async tournee(f) {

@@ -431,3 +431,5 @@ create table if not exists public.courriers (
 -- ---------------------------------------------------------------------
 -- Migration absences_transmission_secretaire : envoyee_le (dernier PDF qui la contenait),
 -- transmise_le / transmise_par (patient rentré, sorti de la liste en cours à l'envoi ; archivé, pas effacé)
+-- Migration pansements_facturation : pansements (tournee_id, soin, debut, fin incluse, envoyee_le, transmise_le/par)
+-- pense-bête de la feuille secrétaire ; un pansement terminé sort de la liste en cours à l'envoi. RLS membres, journal, temps réel.

@@ -103,6 +103,19 @@ export function createDemoApi() {
       db.absences.forEach((a) => { if (ids.includes(a.id)) a.envoyee_le = quand; if (idsRentres.includes(a.id)) { a.transmise_le = quand; a.transmise_par = MOI; } });
       return clone(db.absences.filter((a) => ids.includes(a.id)));
     },
+    async pansements() { return clone(db.pansements); },
+    async savePansement(p) {
+      const i = p.id ? db.pansements.findIndex((x) => x.id === p.id) : -1;
+      if (i >= 0) { db.pansements[i] = { ...db.pansements[i], ...p }; return clone(db.pansements[i]); }
+      const n = { ...p, id: uid(), created_at: new Date().toISOString() };
+      db.pansements.push(n); return clone(n);
+    },
+    async deletePansement(id) { db.pansements = db.pansements.filter((x) => x.id !== id); },
+    async transmettrePansements(ids, idsFinis) {
+      const quand = new Date().toISOString();
+      db.pansements.forEach((p) => { if (ids.includes(p.id)) p.envoyee_le = quand; if (idsFinis.includes(p.id)) { p.transmise_le = quand; p.transmise_par = MOI; } });
+      return clone(db.pansements.filter((p) => ids.includes(p.id)));
+    },
     async deleteAbsence(id) { db.absences = db.absences.filter((x) => x.id !== id); },
     async deleteDelivrance(id) { db.delivrances = db.delivrances.filter((x) => x.id !== id); },
     async pharmacies() { return clone(db.pharmacies); },
@@ -297,7 +310,11 @@ function seed() {
     { id: uid(), tournee_id: tournee[tournee.length - 3].id, motif: 'vacances', debut: jour(-12), debut_moment: 'soir', debut_soin: 'apres', retour: jour(-5), retour_moment: 'matin', retour_soin: 'avant', remarque: null },
     { id: uid(), tournee_id: tournee[tournee.length - 2].id, motif: 'consultation', debut: jour(4), debut_moment: 'matin', debut_soin: 'avant', retour: jour(4), retour_moment: 'midi', retour_soin: 'avant', remarque: 'cardiologue' }
   ];
-  return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, tournee, absences, photos: {} };
+  const pansements = [
+    { id: uid(), tournee_id: tournee[tournee.length - 1].id, soin: 'Ulcère jambe gauche, AMI4, 1 jour sur 2', debut: jour(-20), fin: null },
+    { id: uid(), tournee_id: tournee[0].id, soin: 'Plaie post-opératoire genou, AMI2', debut: jour(-15), fin: jour(-2) }
+  ];
+  return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, tournee, absences, pansements, photos: {} };
 }
 
 // Petit extrait fictif de la base officielle, pour le mode démo

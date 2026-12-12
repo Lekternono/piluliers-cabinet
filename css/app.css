@@ -435,3 +435,8 @@ label[hidden] { display: none; }
 .legende-abs { font-size: 12.5px; color: var(--doux); margin: 0 0 10px; }
 .bandeau-transmise { font-size: 13.5px; color: var(--doux); background: var(--trait); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
 .bandeau-transmise .lien { display: block; margin-top: 4px; }
+.boutons-abs { margin-bottom: 12px; }
+.boutons-abs .btn.large { margin: 0; }
+.ligne-pan .abs-nom { display: flex; flex-direction: column; }
+.ligne-pan .abs-nom small { font-weight: 400; font-size: 13px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details.carte h3 { font-size: 14px; color: var(--doux); margin: 10px 0 2px; }
