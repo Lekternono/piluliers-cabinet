@@ -1,4 +1,4 @@
-# Piluliers du cabinet
+# Cabinet (anciennement « Piluliers du cabinet »)
 
 Application web (iPhone, iPad, ordinateur) qui remplace le classeur papier des traitements :
 fiches patients, ordonnances photographiées, préparation guidée des piluliers, double contrôle
@@ -18,10 +18,15 @@ des changements de traitement et journal de toutes les modifications.
 - Lecture d'ordonnance (photo ou PDF) dans le navigateur : Tesseract pour les images, pdf.js pour les PDF,
   puis repérage des médicaments dans la base officielle. Aucune donnée n'est envoyée à un service de lecture extérieur.
 
+- Écran d'ouverture animé (un pilulier qui se remplit), transitions entre les pages et vibrations au toucher
+  (iPhone avec iOS 18 ou plus, Android) : réglables dans Réglages › Confort, coupés si l'appareil demande moins d'animations.
+- Le nom a changé, pas l'adresse : piluliers-cabinet.vercel.app reste la même (Face ID, notifications et sauvegarde NAS en dépendent).
+
 ## Fichiers
 
 - `index.html`, `css/app.css` : page et mise en forme
 - `js/app.js` : écrans et logique
+- `js/vivant.js`, `css/vivant.css` : écran d'ouverture, animations, retour haptique
 - `js/api.js` : accès à Supabase
 - `js/demo.js` : données fictives du mode démo
 - `js/ocr.js` : lecture d'ordonnance et analyse de la posologie

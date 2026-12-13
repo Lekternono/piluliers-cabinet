@@ -1,11 +1,11 @@
-/* Piluliers : fonctionnement hors ligne
+/* Cabinet (ex-Piluliers) : fonctionnement hors ligne
    - l'appli (pages, styles, scripts) : réseau d'abord, copie locale si pas de réseau
    - les scans d'ordonnances déjà affichés : gardés pour être consultables sans réseau
    - les données (API) ne passent jamais par ici : l'appli garde sa propre copie */
-const APPLI = 'piluliers-appli-v13';
+const APPLI = 'piluliers-appli-v14';
 const DOCS = 'piluliers-docs-v1';
 const COQUILLE = [
-  '/', '/css/app.css', '/css/theme.css', '/js/app.js', '/js/api.js', '/js/demo.js', '/js/ocr.js', '/js/config.js', '/js/zip.js', '/js/lib/supabase-2.119.2.js',
+  '/', '/css/app.css', '/css/theme.css', '/css/vivant.css', '/js/app.js', '/js/vivant.js', '/js/api.js', '/js/demo.js', '/js/ocr.js', '/js/config.js', '/js/zip.js', '/js/lib/supabase-2.119.2.js',
   '/js/vendor/jspdf/jspdf.umd.min.js', '/js/vendor/jspdf/jspdf.plugin.autotable.min.js',
   '/manifest.webmanifest', '/icons/icon-192.png', '/img/fond-clair.jpg', '/img/fond-sombre.jpg'
 ];
@@ -74,9 +74,9 @@ self.addEventListener('fetch', (e) => {
 // Notifications envoyées par le cabinet (ordonnance envoyée, échéances du matin)
 self.addEventListener('push', (e) => {
   let m = {};
-  try { m = e.data ? e.data.json() : {}; } catch { m = { titre: 'Piluliers', corps: e.data ? e.data.text() : '' }; }
+  try { m = e.data ? e.data.json() : {}; } catch { m = { titre: 'Cabinet', corps: e.data ? e.data.text() : '' }; }
   e.waitUntil((async () => {
-    await self.registration.showNotification(m.titre || 'Piluliers', {
+    await self.registration.showNotification(m.titre || 'Cabinet', {
       body: m.corps || '', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
       data: { url: m.url || '#/accueil' }, tag: m.url && m.url.startsWith('#/tableau') ? 'echeances' : undefined
     });

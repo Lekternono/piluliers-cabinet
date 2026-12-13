@@ -1,0 +1,105 @@
+/* ═════ Animations de l'appli ═════
+   Courbes « ressort » façon iOS ; tout est coupé si l'appareil demande moins de mouvements
+   ou si l'animation est désactivée dans les réglages (classe sans-anim). */
+
+:root {
+  --ressort: cubic-bezier(.34, 1.45, .64, 1);
+  --doux-sortie: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ─── Arrivée d'une page ─── */
+main.entree.sens-avant { animation: v-droite .38s var(--doux-sortie) backwards; }
+main.entree.sens-arriere { animation: v-gauche .38s var(--doux-sortie) backwards; }
+main.entree > * { animation: v-monte .5s var(--doux-sortie) backwards; }
+main.entree > :nth-child(1) { animation-delay: .03s; }
+main.entree > :nth-child(2) { animation-delay: .08s; }
+main.entree > :nth-child(3) { animation-delay: .13s; }
+main.entree > :nth-child(4) { animation-delay: .18s; }
+main.entree > :nth-child(5) { animation-delay: .23s; }
+main.entree > :nth-child(6) { animation-delay: .28s; }
+main.entree > :nth-child(n+7) { animation-delay: .32s; }
+main.entree .compteur { animation: v-pop .5s var(--ressort) .3s backwards; }
+main.entree .tdb-ok b::before, main.entree .txt-vert { animation: v-fondu .6s .35s backwards; }
+
+/* Accueil : le bonjour et les trois gros boutons arrivent l'un après l'autre */
+.hero.entree > * { animation: v-monte .55s var(--doux-sortie) backwards; }
+.hero.entree > :nth-child(2) { animation-delay: .06s; }
+.hero.entree > :nth-child(3) { animation-delay: .1s; }
+.hero.entree .bouton-scan { animation: v-pop .55s var(--ressort) backwards; }
+.hero.entree .bouton-scan:nth-child(1) { animation-delay: .14s; }
+.hero.entree .bouton-scan:nth-child(2) { animation-delay: .2s; }
+.hero.entree .bouton-scan:nth-child(3) { animation-delay: .26s; }
+
+/* Écrans de connexion et de verrou */
+.auth.entree > * { animation: v-monte .55s var(--doux-sortie) backwards; }
+.auth.entree > :nth-child(2) { animation-delay: .06s; }
+.auth.entree > :nth-child(3) { animation-delay: .1s; }
+.auth.entree > :nth-child(n+4) { animation-delay: .16s; }
+.auth.entree .logo { animation: v-pop .6s var(--ressort) backwards; }
+
+/* ─── Onglets : l'icône rebondit quand on change d'onglet ─── */
+.rebond-onglet .tabbar a.actif svg { animation: v-rebond .5s var(--ressort); }
+.tabbar a { transition: background .25s, color .25s, transform .18s var(--ressort); }
+.tabbar a:active { transform: scale(.92); }
+.rebond-onglet .pastille-onglet { animation: v-pop .45s var(--ressort) .15s backwards; }
+
+/* ─── Appui : les boutons s'enfoncent légèrement ─── */
+.btn, .bouton-scan, .filtre, .btn-icone, .btn-texte, .ligne-compacte, .bouton-liste, .tdb-tete, .tdb-ligne, .suggestion, .chip span, .hero-chiffres > *, .hero-actions > * {
+  transition: transform .18s var(--ressort), filter .15s, background-color .2s;
+}
+.btn:active, .filtre:active, .btn-texte:active, .suggestion:active, .chip:active span { transform: scale(.965); }
+.bouton-scan:active, .hero-chiffres > :active, .hero-actions > :active { transform: scale(.955); }
+.btn-icone:active { transform: scale(.88); }
+.ligne-compacte:active, .bouton-liste:active, .tdb-tete:active, .tdb-ligne:active { transform: scale(.985); }
+.btn[disabled] { transition: opacity .2s; }
+
+/* Rubriques dépliables : le contenu glisse en s'ouvrant */
+details.deplie > :not(summary) { animation: v-monte .32s var(--doux-sortie); }
+
+/* Réglages : interrupteurs */
+.ligne-reglage { justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: .5px solid var(--trait); }
+.ligne-reglage:last-child { border-bottom: 0; padding-bottom: 0; }
+.ligne-reglage span { flex: 1; font-weight: 600; }
+.ligne-reglage small { display: block; font-weight: 400; font-size: 13px; margin-top: 2px; }
+.ligne-reglage input[switch] { width: auto; height: auto; }
+
+/* ─── Feuille du bas : arrive avec un ressort, repart en glissant ─── */
+.sheet { animation: v-sheet .44s cubic-bezier(.32, .72, 0, 1); }
+.sheet-fond { animation: v-fondu .25s; }
+.sheet-fantome { pointer-events: none; }
+.sheet-fantome .sheet-fond { z-index: 38; animation: v-efface .26s ease-in forwards; }
+.sheet-fantome .sheet { z-index: 39; animation: v-sheet-sort .26s cubic-bezier(.4, 0, 1, 1) forwards; }
+
+/* ─── Message (toast) ─── */
+#toast { transition: opacity .22s, transform .42s var(--ressort); transform: translate(-50%, 24px) scale(.94); }
+#toast.visible { transform: translate(-50%, 0) scale(1); }
+#toast.visible:not(.err)::before { content: "✓"; display: inline-block; margin-right: 7px; font-weight: 800; animation: v-pop .5s var(--ressort) .08s backwards; }
+#toast.visible.err { animation: v-secoue .42s; }
+
+/* Visionneuse d'ordonnance */
+.visio { animation: v-zoom .28s var(--doux-sortie); }
+
+/* ─── Verrou Face ID ─── */
+.faceid { width: 64px; height: 64px; margin: 4px auto 14px; color: var(--accent); display: block; }
+.faceid svg { width: 64px; height: 64px; stroke-width: 1.6; }
+.faceid .scan { animation: v-scan 2.2s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+
+/* ─── Images clés ─── */
+@keyframes v-monte { from { opacity: 0; transform: translateY(14px); } }
+@keyframes v-droite { from { opacity: 0; transform: translateX(36px); } }
+@keyframes v-gauche { from { opacity: 0; transform: translateX(-36px); } }
+@keyframes v-fondu { from { opacity: 0; } }
+@keyframes v-efface { to { opacity: 0; } }
+@keyframes v-pop { from { opacity: 0; transform: scale(.6); } }
+@keyframes v-rebond { 0% { transform: scale(1); } 35% { transform: scale(.78) translateY(2px); } 70% { transform: scale(1.18) translateY(-3px); } 100% { transform: scale(1); } }
+@keyframes v-sheet { from { transform: translateY(100%); } }
+@keyframes v-sheet-sort { to { transform: translateY(105%); } }
+@keyframes v-zoom { from { opacity: 0; transform: scale(.96); } }
+@keyframes v-secoue { 0%, 100% { transform: translate(-50%, 0); } 20% { transform: translate(calc(-50% - 7px), 0); } 40% { transform: translate(calc(-50% + 6px), 0); } 60% { transform: translate(calc(-50% - 4px), 0); } 80% { transform: translate(calc(-50% + 2px), 0); } }
+@keyframes v-scan { 0%, 100% { transform: translateY(-7px); opacity: .25; } 50% { transform: translateY(7px); opacity: 1; } }
+
+/* ─── Moins de mouvements : on coupe tout ─── */
+/* (la roue de chargement continue de tourner : elle indique que quelque chose se passe) */
+.sans-anim :is(#app, #sheet-root, #toast, #visio-root, .sheet-fantome),
+.sans-anim :is(#app, #sheet-root, #visio-root, .sheet-fantome) :not(.roue),
+.sans-anim :is(#app, #sheet-root, #toast, #visio-root, .sheet-fantome) ::before { animation: none !important; transition: none !important; }

@@ -2,6 +2,7 @@ import { CONFIG } from './config.js';
 import { createApi } from './api.js';
 import { createDemoApi } from './demo.js';
 import { creerZip } from './zip.js';
+import { haptique, hapticActif, hapticDisponible, animationsVoulues, regler, animerVue, finOuverture, sortieSheet } from './vivant.js';
 import { lireDocument, etapeLecture, analyserOrdonnance, analyserPosologie, analyserPatient, normaliser, titre, formeDepuisBdpm, lienFicheOfficielle, rendrePdf } from './ocr.js';
 
 // =====================================================================
@@ -296,7 +297,7 @@ async function majArrierePlan(auteur = null) {
   if (!S.moi || !api || api.demo || S.verrouille) return;
   const etaitHorsLigne = S.horsLigne;
   const ok = await charger({ silencieux: true });
-  if (ok && auteur) toast(`Données mises à jour par ${S.membres.get(auteur) || 'un collègue'}`);
+  if (ok && auteur) toast(`Données mises à jour par ${S.membres.get(auteur) || 'un collègue'}`, 'info');
   if (ok && etaitHorsLigne) toast('De nouveau en ligne');
   if (ok || etaitHorsLigne !== S.horsLigne) appliquerMaj();
 }
@@ -343,6 +344,7 @@ function render(opts = {}) {
   else v = vueAccueil();
   app.innerHTML = shell(v);
   document.body.classList.toggle('sans-onglets', v.nav === false);
+  animerVue([page, id, sous].filter(Boolean));
   window.scrollTo(0, S.garderScroll ? window.scrollY : 0);
   S.garderScroll = false;
   chargerPhotos();
@@ -364,7 +366,7 @@ async function majEtatNotif() {
       ? `<div class="bandeau orange">Ouvre l'appli depuis son icône sur l'écran d'accueil (et non dans Safari) pour activer les notifications. Pas encore installée : dans Safari, touche Partager puis « Sur l'écran d'accueil ».</div>`
       : '<p class="sous">Ce navigateur ne permet pas les notifications. Sur iPhone, il faut iOS 16.4 ou plus récent et l\'appli installée sur l\'écran d\'accueil.</p>';
   } else if (Notification.permission === 'denied') {
-    html = `<div class="bandeau orange">Les notifications ont été refusées. Pour les autoriser : Réglages de l'iPhone, puis Notifications, puis Piluliers, puis « Autoriser les notifications ». Reviens ensuite ici.</div>`;
+    html = `<div class="bandeau orange">Les notifications ont été refusées. Pour les autoriser : Réglages de l'iPhone, puis Notifications, puis Cabinet, puis « Autoriser les notifications ». Reviens ensuite ici.</div>`;
   } else {
     let abonne = null;
     try { abonne = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { /* pas encore prêt */ }
@@ -1346,7 +1348,7 @@ async function partagerFichier(file) {
 }
 
 async function envoyerPdfPlan(id) {
-  if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…'); await prechargerPdf(); }
+  if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…', 'info'); await prechargerPdf(); }
   const file = fabriquerPdfPlan(id);
   if (await partagerFichier(file)) return;
   // L'iPhone refuse parfois la feuille de partage si le geste est trop ancien : on redemande un toucher
@@ -1373,6 +1375,14 @@ function vueReglages() {
       <h2>Notifications</h2>
       <p class="aide">Sur ce téléphone : une notification quand un collègue envoie une ordonnance à la pharmacie, et chaque matin à 7h la liste des ordonnances échues ou qui se terminent dans les 7 jours.</p>
       <div id="etat-notif"><p class="sous">Vérification…</p></div>
+    </section>
+
+    <section class="carte">
+      <h2>Confort</h2>
+      <label class="interrupteur ligne-reglage"><span>Vibrations au toucher<small class="sous">${hapticDisponible() ? 'Un léger retour quand on appuie, une double vibration quand c\'est enregistré, une triple en cas d\'erreur. iPhone : iOS 18 ou plus récent.' : 'Ce navigateur ne sait pas faire vibrer le téléphone.'}</small></span>
+        <input type="checkbox" switch data-reglage="haptique" ${hapticActif() ? 'checked' : ''}></label>
+      <label class="interrupteur ligne-reglage"><span>Animations<small class="sous">Transitions entre les pages et écran d'ouverture animé. Coupées d'office si l'iPhone est réglé sur « Réduire les animations ».</small></span>
+        <input type="checkbox" switch data-reglage="animations" ${animationsVoulues() ? 'checked' : ''}></label>
     </section>
 
     <section class="carte">
@@ -1425,7 +1435,7 @@ function vueReglages() {
 function ecranAuth(contenu) {
   app.innerHTML = `<div class="auth">
     <img class="logo" src="/icons/icon-192.png" alt="">
-    <h1>Piluliers</h1>
+    <h1>Cabinet</h1>
     <p class="sous">${esc(CONFIG.CABINET)}</p>
     ${S.authMessage ? `<div class="bandeau bleu">${esc(S.authMessage)}</div>` : ''}
     ${contenu}
@@ -1487,9 +1497,13 @@ function renderNouveauMdp() {
   </form>`);
 }
 
+const ICON_FACEID = `<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+  <path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5c1.5 1.2 3.5 1.2 5 0"/><path class="scan" d="M3.5 12h17" stroke-width="1.2" opacity=".6"/></svg>`;
 function renderVerrou() {
   ecranAuth(`<div class="carte centre">
-    <h2>Appli verrouillée</h2>
+    <span class="faceid">${ICON_FACEID}</span>
+    <h2>Bonjour ${esc((S.moi?.nom || '').split(' ')[0])}</h2>
+    <p class="sous">L'appli est verrouillée</p>
     <button class="btn primaire large" data-action="deverrouiller">Déverrouiller avec Face ID</button>
     <button class="lien" data-action="deconnexion">Se déconnecter</button>
   </div>`);
@@ -1510,6 +1524,7 @@ function ouvrirSheet(titre, html) {
 }
 function fermerSheet() {
   const ouverte = !!$('#sheet-root').innerHTML;
+  if (ouverte) sortieSheet($('#sheet-root'));
   $('#sheet-root').innerHTML = '';
   document.body.classList.remove('sheet-ouverte');
   if (ouverte && S.majEnAttente) setTimeout(appliquerMaj, 0);
@@ -2423,7 +2438,7 @@ async function partagerPdfEtat(file) {
   return 'telecharge';
 }
 async function suiteEnvoiAbsences(etat, liste, pans = []) {
-  if (etat === 'annule') { toast("Envoi annulé : la liste n'a pas changé"); return; }
+  if (etat === 'annule') { toast("Envoi annulé : la liste n'a pas changé", 'info'); return; }
   if (etat === 'refuse') {
     S.envoiAbs = { file: S.envoiAbs?.file, liste, pans };
     ouvrirSheet('PDF prêt', `<p class="aide">${esc(S.envoiAbs.file.name)}</p><button class="btn primaire large" data-action="partager-absences-pret">Envoyer à la secrétaire</button>`);
@@ -2447,8 +2462,8 @@ async function suiteEnvoiAbsences(etat, liste, pans = []) {
 }
 async function envoyerPdfAbsences() {
   const liste = enCoursListe(), pans = pansementsEnCours();
-  if (!liste.length && !pans.length) { toast('Rien dans la liste en cours'); return; }
-  if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…'); await prechargerPdf(); }
+  if (!liste.length && !pans.length) { toast('Rien dans la liste en cours', 'info'); return; }
+  if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…', 'info'); await prechargerPdf(); }
   const file = fabriquerPdfAbsences(liste, pans);
   S.envoiAbs = { file, liste, pans };
   await suiteEnvoiAbsences(await partagerPdfEtat(file), liste, pans);
@@ -2488,7 +2503,7 @@ async function construireSauvegarde(progres) {
   const pat = new Map(d.patients.map((p) => [p.id, p]));
   const fichiers = [];
   fichiers.push({ nom: 'LISEZMOI.txt', contenu: [
-    `Sauvegarde complète – Piluliers du cabinet – ${new Date().toLocaleString('fr-FR')}`, '',
+    `Sauvegarde complète – Cabinet (traitements et piluliers) – ${new Date().toLocaleString('fr-FR')}`, '',
     'traitements.csv : tous les traitements (ouvrir avec Excel ou Numbers), un médicament par ligne.',
     'ordonnances.csv : la liste des ordonnances et leurs fichiers.',
     'scans/ : les ordonnances scannées, rangées par patient.',
@@ -2643,7 +2658,7 @@ async function pagesSupFinales(pid, ancienne) {
 
 function ouvrirVisionneuse(patientId, ordoId) {
   const docs = ordosScannees(patientId);
-  if (!docs.length) { toast('Aucune ordonnance scannée pour ce patient'); return; }
+  if (!docs.length) { toast('Aucune ordonnance scannée pour ce patient', 'info'); return; }
   S.visio = { patientId, ordo: docs.some((o) => o.id === ordoId) ? ordoId : docs[0].id };
   let racine = $('#visio-root');
   if (!racine) { racine = document.createElement('div'); racine.id = 'visio-root'; document.body.appendChild(racine); }
@@ -2755,7 +2770,7 @@ function formCourrier(patientId, c = null) {
 
 function ouvrirVisionneuseCourrier(id) {
   const c = (S.courriers || []).find((x) => x.id === id);
-  if (!c || !(c.pages || []).length) { toast('Courrier non scanné'); return; }
+  if (!c || !(c.pages || []).length) { toast('Courrier non scanné', 'info'); return; }
   S.visio = { type: 'courrier', patientId: c.patient_id, courrier: id };
   let racine = $('#visio-root');
   if (!racine) { racine = document.createElement('div'); racine.id = 'visio-root'; document.body.appendChild(racine); }
@@ -2909,7 +2924,7 @@ async function activerVerrou() {
   }
   const cred = await navigator.credentials.create({ publicKey: {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
-    rp: { name: 'Piluliers' },
+    rp: { name: 'Cabinet' },
     user: { id: crypto.getRandomValues(new Uint8Array(16)), name: S.user.email, displayName: S.moi.nom },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
@@ -3529,6 +3544,7 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const t = e.target;
+  if (t.dataset.reglage) { regler(t.dataset.reglage, t.checked); return; }
   if (t.id === 'prep-debut' || t.id === 'prep-nb') {
     const st = S.prep[route()[1]];
     if (t.id === 'prep-debut' && t.value) st.debut = t.value;
@@ -3583,9 +3599,12 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.visio)
 let minuteurToast;
 function toast(msg, type = '') {
   const t = $('#toast');
-  t.textContent = msg; t.className = `visible ${type}`;
+  t.textContent = msg; t.className = '';
+  void t.offsetWidth; // relance l'animation si un message en remplace un autre
+  t.className = `visible ${type}`;
+  if (type !== 'info') haptique(type === 'err' ? 'erreur' : 'succes');
   clearTimeout(minuteurToast);
   minuteurToast = setTimeout(() => { t.className = ''; }, type === 'err' ? 5000 : 2500);
 }
 
-demarrer();
+demarrer().catch((e) => toast(e.message || String(e), 'err')).finally(finOuverture);

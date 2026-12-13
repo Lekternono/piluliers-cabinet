@@ -1,10 +1,10 @@
 {
-  "name": "Piluliers du cabinet",
-  "short_name": "Piluliers",
+  "name": "Cabinet",
+  "short_name": "Cabinet",
   "lang": "fr",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ECE6EF",
+  "background_color": "#2B3070",
   "theme_color": "#353B8A",
   "icons": [
     {
