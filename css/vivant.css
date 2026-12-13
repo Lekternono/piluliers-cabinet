@@ -61,7 +61,8 @@ details.deplie > :not(summary) { animation: v-monte .32s var(--doux-sortie); }
 .ligne-reglage:last-child { border-bottom: 0; padding-bottom: 0; }
 .ligne-reglage span { flex: 1; font-weight: 600; }
 .ligne-reglage small { display: block; font-weight: 400; font-size: 13px; margin-top: 2px; }
-.ligne-reglage input[switch] { width: auto; height: auto; }
+input[switch] { width: auto; height: auto; flex: none; }
+.ligne-reglage.aide { display: block; margin: 0; }
 
 /* ─── Feuille du bas : arrive avec un ressort, repart en glissant ─── */
 .sheet { animation: v-sheet .44s cubic-bezier(.32, .72, 0, 1); }

@@ -19,7 +19,7 @@ des changements de traitement et journal de toutes les modifications.
   puis repérage des médicaments dans la base officielle. Aucune donnée n'est envoyée à un service de lecture extérieur.
 
 - Écran d'ouverture animé (un pilulier qui se remplit), transitions entre les pages et vibrations au toucher
-  (iPhone avec iOS 18 ou plus, Android) : réglables dans Réglages › Confort, coupés si l'appareil demande moins d'animations.
+  (Android ; sur iPhone, seuls les interrupteurs natifs vibrent, Apple bloquant le reste depuis iOS 26.5) : réglables dans Réglages › Confort, coupés si l'appareil demande moins d'animations.
 - Le nom a changé, pas l'adresse : piluliers-cabinet.vercel.app reste la même (Face ID, notifications et sauvegarde NAS en dépendent).
 
 ## Fichiers

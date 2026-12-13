@@ -11,8 +11,9 @@ const mouvementReduit = () => !!window.matchMedia?.('(prefers-reduced-motion: re
 export const hapticActif = () => lire(CLE_HAPTIQUE) !== 'non';
 export const animationsVoulues = () => lire(CLE_ANIM) !== 'non';
 export const animationsActives = () => animationsVoulues() && !mouvementReduit();
-// iPhone : vibrations via l'interrupteur natif de Safari (iOS 18 et plus). Android : API de vibration.
-export const hapticDisponible = () => 'vibrate' in navigator || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Vibrations : seulement là où le navigateur le permet (Android). Sur iPhone, Apple a fermé l'accès
+// depuis iOS 26.5 : seuls les interrupteurs natifs (<input switch>) vibrent, quand on les touche.
+export const hapticDisponible = () => 'vibrate' in navigator;
 
 export function regler(quoi, actif) {
   try { localStorage.setItem(quoi === 'haptique' ? CLE_HAPTIQUE : CLE_ANIM, actif ? 'oui' : 'non'); } catch { /* stockage indisponible */ }
@@ -30,45 +31,23 @@ window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('chan
 // ---------------------------------------------------------------------
 const MOTIFS = { selection: [6], leger: [9], moyen: [16], succes: [12, 70, 18], erreur: [28, 60, 28, 60, 28] };
 const IMPULSIONS = { selection: 1, leger: 1, moyen: 1, succes: 2, erreur: 3 };
-let interne = false;
 let dernier = 0;
 
-// Sur iPhone, basculer un interrupteur <input switch> fait vibrer : on en bascule un invisible
-function ticIos() {
-  const l = document.createElement('label');
-  l.setAttribute('aria-hidden', 'true');
-  l.style.display = 'none';
-  const i = document.createElement('input');
-  i.type = 'checkbox';
-  i.setAttribute('switch', '');
-  l.appendChild(i);
-  document.head.appendChild(l);
-  interne = true;
-  try { l.click(); } finally { interne = false; l.remove(); }
-}
-
 export function haptique(type = 'leger') {
-  if (!hapticActif()) return;
+  if (!hapticDisponible() || !hapticActif()) return;
   const t = performance.now();
   if (IMPULSIONS[type] === 1 && t - dernier < 45) return; // pas de double vibration pour un même geste
   dernier = t;
-  try {
-    if ('vibrate' in navigator) { navigator.vibrate(MOTIFS[type] || MOTIFS.leger); return; }
-    const n = IMPULSIONS[type] || 1;
-    ticIos();
-    for (let k = 1; k < n; k++) setTimeout(ticIos, k * 120);
-  } catch { /* appareil sans vibration */ }
+  try { navigator.vibrate(MOTIFS[type] || MOTIFS.leger); } catch { /* appareil sans vibration */ }
 }
 
 // Un petit « tic » à chaque appui sur un bouton, un lien, un onglet ; une sélection pour les cases à cocher
 document.addEventListener('click', (e) => {
-  if (interne) return;
   const el = e.target.closest?.('button, a[href], [data-action], summary');
   if (!el || el.disabled || el.closest('.sheet-fantome, #ouverture')) return;
   haptique(el.closest('.tabbar, .filtre, .visio-choix') ? 'selection' : 'leger');
 }, true);
 document.addEventListener('change', (e) => {
-  if (interne) return;
   if (e.target.matches?.('input[type=checkbox], input[type=radio], select')) haptique('selection');
 }, true);
 // Rubriques dépliables : animation seulement quand on les ouvre (pas à chaque affichage)
