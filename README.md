@@ -23,14 +23,12 @@ des changements de traitement et journal de toutes les modifications.
   (Android seulement : Apple bloque les vibrations des applis web sur iPhone) : réglables dans Réglages › Confort, coupés si l'appareil demande moins d'animations.
 - Le nom a changé, pas l'adresse : piluliers-cabinet.vercel.app reste la même (Face ID, notifications et sauvegarde NAS en dépendent).
 
-- Tableau de bord : « Absences à vérifier » quand une absence reste sans retour plus de 7 jours (patient rentré sans
-  que ce soit noté = soins faits mais non facturés). « Toujours absent » repousse le rappel de 7 jours.
-
 ## Avant chaque mise en ligne
 
     node tests/facturation.test.mjs
 
 Vérifie le calcul des passages à ne pas facturer (départ, retour, décès, fins de mois, changement d'heure).
+Tant qu'un test échoue, on ne met pas en ligne.
 
 ## Fichiers
 

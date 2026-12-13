@@ -2,7 +2,7 @@
 // Lancer avant chaque mise en ligne :  node tests/facturation.test.mjs
 // Rappel : départ « avant » = soin non fait ; départ « après » = soin fait ;
 //          retour « avant » = soin fait ; retour « après » = soin non fait.
-import { soinsManques, nbPassagesManques, passageSuivant, passagePrecedent, aVerifier } from '../js/facturation.js';
+import { soinsManques, nbPassagesManques, passageSuivant, passagePrecedent } from '../js/facturation.js';
 
 let ok = 0, ko = 0;
 const egal = (nom, obtenu, attendu) => {
@@ -63,17 +63,6 @@ egal('moment absent : traité comme le matin', soinsManques({ debut: '2026-12-10
 // ── Décès : pas de retour, facturation arrêtée à partir du passage suivant le dernier soin ──
 egal('décès soir après le soin', soinsManques(abs('2026-12-12', 'soir', 'apres', null, null, null, { motif: 'deces' })), { premier: P('2026-12-13', 0), dernier: null, aucun: false });
 egal('décès matin avant le soin', soinsManques(abs('2026-12-12', 'matin', 'avant', null, null, null, { motif: 'deces' })).premier, P('2026-12-12', 0));
-
-// ── Rappel « absence à vérifier » (7 jours sans retour) ──
-const ouverte = (debut, extra = {}) => ({ motif: 'hospitalisation', debut, retour: null, ...extra });
-egal('6 jours : pas encore', aVerifier(ouverte('2026-12-07'), '2026-12-13'), false);
-egal('7 jours : à vérifier', aVerifier(ouverte('2026-12-06'), '2026-12-13'), true);
-egal('vérifiée il y a 3 jours : pas encore', aVerifier(ouverte('2026-11-20', { verifiee_le: '2026-12-10' }), '2026-12-13'), false);
-egal('vérifiée il y a 7 jours : de nouveau', aVerifier(ouverte('2026-11-20', { verifiee_le: '2026-12-06' }), '2026-12-13'), true);
-egal('retour connu : jamais', aVerifier(ouverte('2026-11-01', { retour: '2026-12-20' }), '2026-12-13'), false);
-egal('décès : jamais', aVerifier(ouverte('2026-11-01', { motif: 'deces' }), '2026-12-13'), false);
-egal('absence à venir : jamais', aVerifier(ouverte('2026-12-20'), '2026-12-13'), false);
-egal('déjà transmise : jamais', aVerifier(ouverte('2026-11-01', { transmise_le: '2026-12-01T10:00:00Z' }), '2026-12-13'), false);
 
 console.log(`${ko ? '✗' : '✓'} ${ok}/${ok + ko} tests réussis`);
 process.exit(ko ? 1 : 0);

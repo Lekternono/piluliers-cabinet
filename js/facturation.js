@@ -37,9 +37,3 @@ export function nbPassagesManques(a) {
   return n;
 }
 
-// Absence sans retour à vérifier : plus de `jours` jours sans nouvelle depuis le départ ou la dernière vérification
-export function aVerifier(a, aujourdhui, jours = 7) {
-  if (a.motif === 'deces' || a.retour || a.transmise_le || a.debut > aujourdhui) return false;
-  const depuis = a.verifiee_le && a.verifiee_le > a.debut ? a.verifiee_le : a.debut;
-  return Math.round((parse(aujourdhui) - parse(depuis)) / 864e5) >= jours;
-}

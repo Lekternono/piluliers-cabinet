@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { createApi } from './api.js';
 import { createDemoApi } from './demo.js';
 import { creerZip } from './zip.js';
-import { IDX_MOMENT, passageSuivant, passagePrecedent, clePassage, soinsManques, aVerifier } from './facturation.js';
+import { IDX_MOMENT, passageSuivant, passagePrecedent, clePassage, soinsManques } from './facturation.js';
 import { haptique, hapticActif, hapticDisponible, animationsVoulues, regler, animerVue, finOuverture, sortieSheet, montrerVerrou, etatVerrou, quitterVerrou } from './vivant.js';
 import { lireDocument, etapeLecture, analyserOrdonnance, analyserPosologie, analyserPatient, normaliser, titre, formeDepuisBdpm, lienFicheOfficielle, rendrePdf } from './ocr.js';
 
@@ -491,7 +491,7 @@ function ordonnancesSansFin() {
   });
 }
 function nbUrgences() {
-  return ordonnancesARenouveler(7).length + aRecuperer(0).length + absencesAVerifier().length;
+  return ordonnancesARenouveler(7).length + aRecuperer(0).length;
 }
 function majPastilleAppli() {
   try {
@@ -623,10 +623,6 @@ const compactEnvoi = (o) => { const p = patientById(o.patient_id); const ph = ph
 const compactChange = (p) => { const d = changementsRecents(p.id).map((l) => l.modifie_le).sort().pop(); return `<a class="ligne-compacte" href="#/patient/${p.id}/preparer">
   <span><strong>${esc(nomPatient(p))}</strong><small>changé le ${fmt(localDate(d)).slice(0, 5)}</small></span><span class="mini-action">Pilulier ›</span></a>`; };
 
-const ligneVerif = (a) => `<div class="ligne-verif">
-    <span><strong>${esc(nomAbsence(a))}</strong><small>${esc(MOTIFS[a.motif])} depuis le ${esc(jj(a.debut))} · ${ecart(a.debut, today())} j${a.verifiee_le ? ` · vérifié le ${esc(jj(a.verifiee_le))}` : ''}</small></span>
-    <span class="actions-verif"><button class="btn petit primaire" data-action="absence-rentre" data-id="${a.id}">Rentré</button><button class="btn petit" data-action="absence-toujours" data-id="${a.id}">Toujours absent</button></span>
-  </div>`;
 function vueAccueil() {
   const t = donneesTdb();
   majPastilleAppli();
@@ -680,10 +676,6 @@ function vueAccueil() {
     ? tuile('changes', 'Traitements changés (7 j)', t.changes.length, false, t.changes.slice(0, APERCU).map(compactChange).join(''), toutVoir('changes', t.changes.length))
     : vide('Traitements', 'aucun changement cette semaine');
 
-  const verif = absencesAVerifier();
-  if (verif.length) html = tuile('verifier', 'Absences à vérifier', verif.length, true,
-    `<p class="aide tdb-aide">Sans date de retour depuis plus de 7 jours. Si le patient est rentré, la secrétaire ne facture rien tant que ce n'est pas noté.</p>`
-    + verif.slice(0, APERCU).map(ligneVerif).join(''), toutVoir('verifier', verif.length)) + html;
   const absents = absentsLe(today());
   if (absents.length) html += `<a class="tdb-ligne" href="#/absences">${absents.length} patient${absents.length > 1 ? 's' : ''} absent${absents.length > 1 ? 's' : ''} aujourd'hui (hospitalisation, vacances…) <span class="chevron">›</span></a>`;
   if (t.pause.length) html += `<a class="tdb-ligne" href="#/tableau/pause">${t.pause.length} patient${t.pause.length > 1 ? 's' : ''} en pause (hospitalisé, suspendu) <span class="chevron">›</span></a>`;
@@ -737,11 +729,6 @@ function vueTableau(rub) {
         <a href="#/patient/${p.id}"><strong>${esc(nomPatient(p))}</strong>${noteDelivrance(d)}</a>
         <div class="actions-tdb"><button class="btn petit" data-action="note-delivrance" data-id="${d.id}">Modifier</button></div></div>`).join('') : '<p class="vide">Aucune note en cours.</p>'}
     </section>`;
-  } else if (rub === 'verifier') {
-    titre = 'Absences à vérifier';
-    const v = absencesAVerifier();
-    corps = `<section class="carte"><p class="aide">Sans date de retour depuis plus de 7 jours. « Rentré » ouvre l'absence avec le retour d'aujourd'hui à compléter ; « Toujours absent » repousse le rappel de 7 jours.</p>
-      ${v.length ? v.map(ligneVerif).join('') : '<p class="vide">Rien à vérifier.</p>'}</section>`;
   } else if (rub === 'changes') {
     titre = 'Traitements changés';
     corps = `<section class="carte"><p class="aide">Changés ces 7 derniers jours : vérifie leur pilulier.</p>
@@ -2193,9 +2180,6 @@ const texteSoin = (s) => (s === 'apres' ? 'après le soin' : 'avant le soin');
 const texteDepart = (a, long = false) => `${long ? fmt(a.debut) : fmtCourt(a.debut)} ${a.debut_moment}, ${texteSoin(a.debut_soin)}`;
 const texteRetour = (a, long = false) => (deces(a) ? 'sans objet' : closeParDeces(a) ? `décès le ${fmt(decesDe(a.tournee_id).debut)}` : a.retour ? `${long ? fmt(a.retour) : fmtCourt(a.retour)} ${a.retour_moment}, ${texteSoin(a.retour_soin)}` : 'en cours');
 
-// Absences sans retour depuis plus de 7 jours : rentré sans qu'on le note ? (sinon soins faits mais non facturés)
-const absencesAVerifier = () => (S.absences || []).filter((a) => aVerifier(a, today()) && !closeParDeces(a))
-  .sort((x, y) => (x.verifiee_le || x.debut).localeCompare(y.verifiee_le || y.debut));
 const absentsLe = (s) => (S.absences || []).filter((a) => !deces(a) && a.debut <= s && (!a.retour || a.retour >= s));
 const triAbsences = (x, y) => nomAbsence(x).localeCompare(nomAbsence(y), 'fr') || x.debut.localeCompare(y.debut);
 
@@ -2301,8 +2285,8 @@ const optionsSoin = (sel, retour) => retour
   ? opt('avant', 'Avant le soin (soin fait)', sel) + opt('apres', 'Après le soin (soin non fait)', sel)
   : opt('avant', 'Avant le soin (soin non fait)', sel) + opt('apres', 'Après le soin (soin fait)', sel);
 
-function formAbsence(a = null, tourneeId = '', motif = 'hospitalisation', prerempli = null) {
-  const x = a ? { ...a, ...prerempli } : { tournee_id: tourneeId, motif, debut: today(), debut_moment: momentActuel(), debut_soin: motif === 'deces' ? 'apres' : 'avant' };
+function formAbsence(a = null, tourneeId = '', motif = 'hospitalisation') {
+  const x = a || { tournee_id: tourneeId, motif, debut: today(), debut_moment: momentActuel(), debut_soin: motif === 'deces' ? 'apres' : 'avant' };
   const liste = tourneeTriee().filter((t) => t.actif || t.id === x.tournee_id);
   const d = deces(x);
   ouvrirSheet(a ? (d ? 'Modifier le décès' : "Modifier l'absence") : d ? 'Signaler un décès' : 'Nouvelle absence', `
@@ -3032,16 +3016,7 @@ const ACTIONS = {
   'nouveau-patient': () => formPatient(),
   'nouvelle-absence': (d) => formAbsence(null, d.tournee || ''),
   'nouveau-deces': () => formAbsence(null, '', 'deces'),
-  'absence-rentre': (d) => {
-    const a = (S.absences || []).find((x) => x.id === d.id);
-    if (a) formAbsence(a, '', a.motif, { retour: today() < a.debut ? a.debut : today(), retour_moment: momentActuel(), retour_soin: 'avant' });
-  },
-  'absence-toujours': async (d) => {
-    const r = await api.saveAbsence({ id: d.id, verifiee_le: today() });
-    S.absences = S.absences.map((x) => (x.id === r.id ? r : x));
-    toast('Noté : rappel dans 7 jours si toujours sans retour');
-    S.garderScroll = true; render();
-  },
+
   'editer-absence': (d) => { const a = (S.absences || []).find((x) => x.id === d.id); if (a) formAbsence(a); },
   'supprimer-absence': async (d) => {
     const a = (S.absences || []).find((x) => x.id === d.id);
