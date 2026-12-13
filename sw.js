@@ -2,10 +2,10 @@
    - l'appli (pages, styles, scripts) : réseau d'abord, copie locale si pas de réseau
    - les scans d'ordonnances déjà affichés : gardés pour être consultables sans réseau
    - les données (API) ne passent jamais par ici : l'appli garde sa propre copie */
-const APPLI = 'piluliers-appli-v19';
+const APPLI = 'piluliers-appli-v20';
 const DOCS = 'piluliers-docs-v1';
 const COQUILLE = [
-  '/', '/css/app.css', '/css/theme.css', '/css/vivant.css', '/js/app.js', '/js/vivant.js', '/js/api.js', '/js/demo.js', '/js/ocr.js', '/js/config.js', '/js/zip.js', '/js/lib/supabase-2.119.2.js',
+  '/', '/css/app.css', '/css/theme.css', '/css/vivant.css', '/js/app.js', '/js/vivant.js', '/js/facturation.js', '/js/api.js', '/js/demo.js', '/js/ocr.js', '/js/config.js', '/js/zip.js', '/js/lib/supabase-2.119.2.js',
   '/js/vendor/jspdf/jspdf.umd.min.js', '/js/vendor/jspdf/jspdf.plugin.autotable.min.js',
   '/manifest.webmanifest', '/icons/icon-192.png', '/img/fond-clair.jpg', '/img/fond-sombre.jpg'
 ];

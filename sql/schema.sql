@@ -438,3 +438,4 @@ create table if not exists public.courriers (
 
 -- Migration absences_motif_deces : motif 'deces' (sans retour, contrainte absences_deces_sans_retour) ;
 -- sort de la liste en cours au premier envoi, comme un patient rentré, et clôt l'absence sans retour du même patient.
+-- Migration absences_verifiee_le : verifiee_le (« toujours absent » confirmé), le rappel « absence à vérifier » repart de cette date.
