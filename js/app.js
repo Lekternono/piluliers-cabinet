@@ -2185,13 +2185,13 @@ function texteNonFacture(a) {
   const { premier, dernier, aucun } = soinsManques(a);
   if (deces(a)) return `Décès : plus aucun soin à facturer à partir du ${textePassage(premier)}`;
   if (aucun) return 'Aucun soin manqué avec ces horaires';
-  if (!dernier) return `Ne pas facturer à partir du ${textePassage(premier)} ${closeParDeces(a) ? `(décès le ${jj(decesDe(a.tournee_id).debut)})` : '(retour non connu)'}`;
+  if (!dernier) return `Ne pas facturer à partir du ${textePassage(premier)} ${closeParDeces(a) ? `(décès le ${jj(decesDe(a.tournee_id).debut)})` : '(absence en cours)'}`;
   if (clePassage(premier) === clePassage(dernier)) return `Ne pas facturer le ${textePassage(premier)} seulement`;
   return `Ne pas facturer du ${textePassage(premier)} au ${textePassage(dernier)} inclus`;
 }
 const texteSoin = (s) => (s === 'apres' ? 'après le soin' : 'avant le soin');
 const texteDepart = (a, long = false) => `${long ? fmt(a.debut) : fmtCourt(a.debut)} ${a.debut_moment}, ${texteSoin(a.debut_soin)}`;
-const texteRetour = (a, long = false) => (deces(a) ? 'sans objet' : closeParDeces(a) ? `décès le ${fmt(decesDe(a.tournee_id).debut)}` : a.retour ? `${long ? fmt(a.retour) : fmtCourt(a.retour)} ${a.retour_moment}, ${texteSoin(a.retour_soin)}` : 'non connu');
+const texteRetour = (a, long = false) => (deces(a) ? 'sans objet' : closeParDeces(a) ? `décès le ${fmt(decesDe(a.tournee_id).debut)}` : a.retour ? `${long ? fmt(a.retour) : fmtCourt(a.retour)} ${a.retour_moment}, ${texteSoin(a.retour_soin)}` : 'en cours');
 
 const absentsLe = (s) => (S.absences || []).filter((a) => !deces(a) && a.debut <= s && (!a.retour || a.retour >= s));
 const triAbsences = (x, y) => nomAbsence(x).localeCompare(nomAbsence(y), 'fr') || x.debut.localeCompare(y.debut);
@@ -2235,7 +2235,7 @@ function vueAbsences() {
     <section class="carte">
       <h2>Absences en cours <span class="compteur">${liste.length}</span></h2>
       ${liste.length ? `<div class="liste-abs">${liste.map((a) => ligneCompacteAbsence(a)).join('')}</div>
-        <p class="legende-abs"><span class="l-rentre">✓ rentré</span> et <span class="l-deces">décès</span> sortent de la liste à l'envoi · <span class="l-ouverte">→ ?</span> retour non connu</p>`
+        <p class="legende-abs"><span class="l-rentre">✓ rentré</span> et <span class="l-deces">décès</span> sortent de la liste à l'envoi · <span class="l-ouverte">→ ?</span> absence en cours</p>`
         : '<p class="vide">Aucun patient absent.</p>'}
     </section>
     <section class="carte">
@@ -2420,7 +2420,7 @@ function fabriquerPdfAbsences(liste, pans = []) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...GRIS);
   doc.text(txtPdf(`${CONFIG.CABINET} · absences à ne pas facturer et pansements en cours`), M, 22);
   doc.text(txtPdf(`Envoyée par ${S.moi?.nom || ''}`), L - M, 16, { align: 'right' });
-  const statut = (a) => (deces(a) ? 'DÉCÈS : arrêter toute facturation' : closeParDeces(a) ? `Décédé le ${jj(decesDe(a.tournee_id).debut)} : ne plus facturer` : rentre(a) ? 'Rentré' : a.retour ? `Absent, retour prévu le ${jj(a.retour)}` : 'Absent, retour non connu');
+  const statut = (a) => (deces(a) ? 'DÉCÈS : arrêter toute facturation' : closeParDeces(a) ? `Décédé le ${jj(decesDe(a.tournee_id).debut)} : ne plus facturer` : rentre(a) ? 'Rentré' : a.retour ? `Absent, retour prévu le ${jj(a.retour)}` : 'Absence en cours');
   const titreBloc = (t, y) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...ACCENT); doc.text(txtPdf(t), M, y); };
   const deja = (x) => (x.envoyee_le ? `déjà sur la liste du ${jj(localDate(x.envoyee_le))}` : 'nouveau');
   titreBloc('Patients absents : passages à ne pas facturer', 32);
@@ -2450,7 +2450,7 @@ function fabriquerPdfAbsences(liste, pans = []) {
     startY: yp + 3, margin: { left: M, right: M },
     head: [['Patient', 'Pansement', 'Début', 'Fin', 'Statut', 'Remarque']],
     body: !pans.length ? [[{ content: 'Aucun pansement en cours.', colSpan: 6 }]] : pans.map((p) => [
-      txtPdf(nomAbsence(p)), txtPdf(p.soin), fmt(p.debut), p.fin ? fmt(p.fin) : 'non connue', txtPdf(statutPan(p)), txtPdf(deja(p))
+      txtPdf(nomAbsence(p)), txtPdf(p.soin), fmt(p.debut), p.fin ? fmt(p.fin) : 'en cours', txtPdf(statutPan(p)), txtPdf(deja(p))
     ]),
     styles: { font: 'helvetica', fontSize: 9, cellPadding: 2, valign: 'middle', lineColor: [210, 210, 210], lineWidth: 0.2, textColor: 20 },
     headStyles: { fillColor: ACCENT, textColor: 255, fontStyle: 'bold' },
