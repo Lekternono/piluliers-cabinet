@@ -2150,8 +2150,12 @@ function majAdresseEnvoi() {
 // Absences (hospitalisation, vacances, consultation) : remplace la feuille mensuelle
 // remise à la secrétaire pour ne pas facturer les passages non faits
 // =====================================================================
-const MOTIFS = { hospitalisation: 'Hospitalisation', vacances: 'Vacances', consultation: 'Consultation', autre: 'Autre absence' };
-const COULEUR_MOTIF = { hospitalisation: 'rouge', vacances: 'bleu', consultation: 'orange', autre: 'gris' };
+const MOTIFS = { hospitalisation: 'Hospitalisation', vacances: 'Vacances', consultation: 'Consultation', autre: 'Autre absence', deces: 'Décès' };
+const COULEUR_MOTIF = { hospitalisation: 'rouge', vacances: 'bleu', consultation: 'orange', autre: 'gris', deces: 'gris' };
+const deces = (a) => a?.motif === 'deces';
+const decesDe = (tourneeId) => (S.absences || []).find((x) => deces(x) && x.tournee_id === tourneeId);
+// Absence sans retour d'un patient décédé depuis (ex. décès à l'hôpital) : close par le décès
+const closeParDeces = (a) => !deces(a) && !a.retour && !!decesDe(a.tournee_id);
 const MOMENTS_SOIN = [['matin', 'Matin'], ['midi', 'Midi'], ['soir', 'Soir']];
 const IDX_MOMENT = { matin: 0, midi: 1, soir: 2 };
 const tourneeById = (id) => (S.tournee || []).find((t) => t.id === id);
@@ -2179,30 +2183,35 @@ function soinsManques(a) {
 function texteNonFacture(a) {
   if (!a.debut) return '';
   const { premier, dernier, aucun } = soinsManques(a);
+  if (deces(a)) return `Décès : plus aucun soin à facturer à partir du ${textePassage(premier)}`;
   if (aucun) return 'Aucun soin manqué avec ces horaires';
-  if (!dernier) return `Ne pas facturer à partir du ${textePassage(premier)} (retour non connu)`;
+  if (!dernier) return `Ne pas facturer à partir du ${textePassage(premier)} ${closeParDeces(a) ? `(décès le ${jj(decesDe(a.tournee_id).debut)})` : '(retour non connu)'}`;
   if (clePassage(premier) === clePassage(dernier)) return `Ne pas facturer le ${textePassage(premier)} seulement`;
   return `Ne pas facturer du ${textePassage(premier)} au ${textePassage(dernier)} inclus`;
 }
 const texteSoin = (s) => (s === 'apres' ? 'après le soin' : 'avant le soin');
 const texteDepart = (a, long = false) => `${long ? fmt(a.debut) : fmtCourt(a.debut)} ${a.debut_moment}, ${texteSoin(a.debut_soin)}`;
-const texteRetour = (a, long = false) => (a.retour ? `${long ? fmt(a.retour) : fmtCourt(a.retour)} ${a.retour_moment}, ${texteSoin(a.retour_soin)}` : 'non connu');
+const texteRetour = (a, long = false) => (deces(a) ? 'sans objet' : closeParDeces(a) ? `décès le ${fmt(decesDe(a.tournee_id).debut)}` : a.retour ? `${long ? fmt(a.retour) : fmtCourt(a.retour)} ${a.retour_moment}, ${texteSoin(a.retour_soin)}` : 'non connu');
 
-const absentsLe = (s) => (S.absences || []).filter((a) => a.debut <= s && (!a.retour || a.retour >= s));
+const absentsLe = (s) => (S.absences || []).filter((a) => !deces(a) && a.debut <= s && (!a.retour || a.retour >= s));
 const triAbsences = (x, y) => nomAbsence(x).localeCompare(nomAbsence(y), 'fr') || x.debut.localeCompare(y.debut);
 
 // Liste en cours : tout ce qui n'a pas encore été retiré après un envoi à la secrétaire
 const enCoursListe = () => (S.absences || []).filter((a) => !a.transmise_le).sort(triAbsences);
 const rentre = (a) => !!a.retour && a.retour <= today();
+// Sortira de la liste en cours au prochain envoi : patient rentré, ou décès déjà survenu
+const sortAuProchainEnvoi = (a) => rentre(a) || ((deces(a) || closeParDeces(a)) && (decesDe(a.tournee_id)?.debut || '9') <= today());
 const transmises = () => (S.absences || []).filter((a) => a.transmise_le)
   .sort((x, y) => y.transmise_le.localeCompare(x.transmise_le) || triAbsences(x, y));
 const jj = (s) => fmt(s).slice(0, 5);
 function datesCourtes(a) {
+  if (deces(a)) return `décès ${jj(a.debut)}`;
+  if (closeParDeces(a)) return `${jj(a.debut)} → décès ${jj(decesDe(a.tournee_id).debut)}`;
   if (a.retour) return a.retour === a.debut ? jj(a.debut) : `${jj(a.debut)} → ${jj(a.retour)}`;
   return a.debut > today() ? `à partir du ${jj(a.debut)}` : `${jj(a.debut)} → ?`;
 }
 function ligneCompacteAbsence(a, suffixe = '') {
-  const etat = a.transmise_le ? 'archivee' : !a.retour ? 'ouverte' : rentre(a) ? 'rentre' : 'prevu';
+  const etat = a.transmise_le ? 'archivee' : deces(a) || closeParDeces(a) ? 'deces' : !a.retour ? 'ouverte' : rentre(a) ? 'rentre' : 'prevu';
   return `<button class="ligne-abs ${etat}" data-action="editer-absence" data-id="${a.id}">
     <span class="abs-nom">${esc(nomAbsence(a))}</span><span class="abs-dates">${esc(datesCourtes(a))}${suffixe}</span></button>`;
 }
@@ -2210,22 +2219,23 @@ function ligneCompacteAbsence(a, suffixe = '') {
 function vueAbsences() {
   const liste = enCoursListe();
   const pans = pansementsEnCours();
-  const nbRentres = liste.filter(rentre).length;
+  const nbRentres = liste.filter(sortAuProchainEnvoi).length;
   const nbFinis = pans.filter(pansementFini).length;
   const dernierEnvoi = [...(S.absences || []), ...(S.pansements || [])].map((a) => a.envoyee_le).filter(Boolean).sort().pop();
   const archives = transmises();
   const pansArchives = pansementsTransmis();
-  const sorties = [nbRentres ? `${nbRentres} patient${nbRentres > 1 ? 's' : ''} rentré${nbRentres > 1 ? 's' : ''}` : '',
+  const sorties = [nbRentres ? `${nbRentres} patient${nbRentres > 1 ? 's' : ''} rentré${nbRentres > 1 ? 's' : ''} ou décédé${nbRentres > 1 ? 's' : ''}` : '',
     nbFinis ? `${nbFinis} pansement${nbFinis > 1 ? 's' : ''} terminé${nbFinis > 1 ? 's' : ''}` : ''].filter(Boolean).join(' et ');
   const corps = `
     <div class="deux boutons-abs">
       <button class="btn primaire large" data-action="nouvelle-absence">＋ Absence</button>
       <button class="btn primaire large" data-action="nouveau-pansement">＋ Pansement</button>
     </div>
+    <button class="btn large btn-deces" data-action="nouveau-deces">Signaler un décès</button>
     <section class="carte">
       <h2>Absences en cours <span class="compteur">${liste.length}</span></h2>
       ${liste.length ? `<div class="liste-abs">${liste.map((a) => ligneCompacteAbsence(a)).join('')}</div>
-        <p class="legende-abs"><span class="l-rentre">✓ rentré</span> sort de la liste à l'envoi · <span class="l-ouverte">→ ?</span> retour non connu</p>`
+        <p class="legende-abs"><span class="l-rentre">✓ rentré</span> et <span class="l-deces">décès</span> sortent de la liste à l'envoi · <span class="l-ouverte">→ ?</span> retour non connu</p>`
         : '<p class="vide">Aucun patient absent.</p>'}
     </section>
     <section class="carte">
@@ -2288,21 +2298,24 @@ const optionsSoin = (sel, retour) => retour
   ? opt('avant', 'Avant le soin (soin fait)', sel) + opt('apres', 'Après le soin (soin non fait)', sel)
   : opt('avant', 'Avant le soin (soin non fait)', sel) + opt('apres', 'Après le soin (soin fait)', sel);
 
-function formAbsence(a = null, tourneeId = '') {
-  const x = a || { tournee_id: tourneeId, motif: 'hospitalisation', debut: today(), debut_moment: momentActuel(), debut_soin: 'avant' };
+function formAbsence(a = null, tourneeId = '', motif = 'hospitalisation') {
+  const x = a || { tournee_id: tourneeId, motif, debut: today(), debut_moment: momentActuel(), debut_soin: motif === 'deces' ? 'apres' : 'avant' };
   const liste = tourneeTriee().filter((t) => t.actif || t.id === x.tournee_id);
-  ouvrirSheet(a ? "Modifier l'absence" : 'Nouvelle absence', `
+  const d = deces(x);
+  ouvrirSheet(a ? (d ? 'Modifier le décès' : "Modifier l'absence") : d ? 'Signaler un décès' : 'Nouvelle absence', `
     <form data-form="absence" data-id="${a?.id || ''}">
       <label>Patient *<select name="tournee_id" required>${opt('', 'Choisir le patient…', x.tournee_id)}${liste.map((t) => opt(t.id, nomTournee(t), x.tournee_id)).join('')}</select></label>
       <label>Motif *<select name="motif">${Object.entries(MOTIFS).map(([k, t]) => opt(k, t, x.motif)).join('')}</select></label>
-      <fieldset class="bloc-absence"><h3>Départ</h3>
+      <fieldset class="bloc-absence"><h3 class="titre-depart">${d ? 'Décès' : 'Départ'}</h3>
         <div class="deux">
-          <label>À partir du *<input name="debut" type="date" required value="${esc(x.debut)}"></label>
+          <label><span class="lib-debut">${d ? 'Le' : 'À partir du'}</span> *<input name="debut" type="date" required value="${esc(x.debut)}"></label>
           <label>Moment<select name="debut_moment">${MOMENTS_SOIN.map(([k, t]) => opt(k, t, x.debut_moment)).join('')}</select></label>
         </div>
         <label>Soin de ce moment<select name="debut_soin">${optionsSoin(x.debut_soin, false)}</select></label>
+        <p class="aide aide-deces" ${d ? '' : 'hidden'}>Moment et soin du dernier passage : « après le soin » si le soin a été fait, « avant le soin » sinon.</p>
       </fieldset>
-      <fieldset class="bloc-absence"><h3>Retour</h3>
+      <div class="options-deces" ${d ? '' : 'hidden'}>${optionsDeces(x)}</div>
+      <fieldset class="bloc-absence bloc-retour" ${d ? 'hidden' : ''}><h3>Retour</h3>
         <div class="deux">
           <label>Le<input name="retour" type="date" value="${esc(x.retour || '')}"></label>
           <label class="retour-precis" ${x.retour ? '' : 'hidden'}>Moment<select name="retour_moment">${MOMENTS_SOIN.map(([k, t]) => opt(k, t, x.retour_moment || 'matin')).join('')}</select></label>
@@ -2310,18 +2323,28 @@ function formAbsence(a = null, tourneeId = '') {
         <label class="retour-precis" ${x.retour ? '' : 'hidden'}>Soin de ce moment<select name="retour_soin">${optionsSoin(x.retour_soin || 'avant', true)}</select></label>
         <p class="aide">Date vide si le retour n'est pas connu : il suffira de modifier l'absence au retour du patient.</p>
       </fieldset>
-      <label>Remarque<input name="remarque" value="${esc(x.remarque || '')}" placeholder="ex. relais autre IDEL, PRADO, retour à confirmer"></label>
+      <label>Remarque<input name="remarque" value="${esc(x.remarque || '')}" placeholder="${d ? 'ex. décès à domicile, à l\'hôpital, famille prévenue' : 'ex. relais autre IDEL, PRADO, retour à confirmer'}"></label>
       <p class="resume-absence" id="resume-absence">${esc(texteNonFacture(x))}</p>
       ${a?.transmise_le ? `<div class="bandeau-transmise">Envoyée à la secrétaire le ${fmt(localDate(a.transmise_le))} et sortie de la liste en cours.
         Une modification la remet dans la liste, pour que la secrétaire reçoive la correction.
         <button class="lien petit" type="button" data-action="remettre-absence" data-id="${a.id}">Remettre dans la liste sans rien changer</button></div>` : ''}
       <button class="btn primaire large" type="submit">Enregistrer</button>
-      ${a ? `<button class="btn danger large" type="button" data-action="supprimer-absence" data-id="${a.id}">Supprimer l'absence</button>` : ''}
+      ${a ? `<button class="btn danger large" type="button" data-action="supprimer-absence" data-id="${a.id}">${d ? 'Supprimer le signalement' : "Supprimer l'absence"}</button>` : ''}
     </form>`);
 }
+// Décès : retirer le patient du menu et arrêter sa fiche pilulier (cochés d'office, décochables)
+function optionsDeces(x) {
+  const t = tourneeById(x.tournee_id);
+  const p = t?.patient_id ? patientById(t.patient_id) : null;
+  return `${!t || t.actif ? `<label class="interrupteur"><input type="checkbox" name="deces_menu" checked><span>Retirer du menu des patients suivis</span></label>` : ''}
+    ${p && p.statut !== 'arrete' ? `<label class="interrupteur"><input type="checkbox" name="deces_fiche" checked><span>Passer sa fiche pilulier en « Arrêté » (plus de rappels d'ordonnance)</span></label>` : ''}
+    ${pansOuverts(x).length ? `<label class="interrupteur"><input type="checkbox" name="deces_pansements" checked><span>Terminer ${pansOuverts(x).length > 1 ? `ses ${pansOuverts(x).length} pansements` : 'son pansement'} en cours à la date du décès</span></label>` : ''}
+    ${(S.absences || []).some((y) => y.tournee_id === x.tournee_id && !deces(y) && !y.retour && !y.transmise_le) ? '<p class="aide">Son absence en cours (sans date de retour) sera close par le décès sur la feuille de la secrétaire.</p>' : ''}`;
+}
+const pansOuverts = (x) => (S.pansements || []).filter((p) => x.tournee_id && p.tournee_id === x.tournee_id && !p.transmise_le && (!p.fin || p.fin > x.debut));
 
 function lireAbsence(f) {
-  const retour = val(f, 'retour');
+  const retour = val(f, 'motif') === 'deces' ? null : val(f, 'retour');
   return {
     tournee_id: val(f, 'tournee_id'), motif: val(f, 'motif'),
     debut: val(f, 'debut'), debut_moment: val(f, 'debut_moment'), debut_soin: val(f, 'debut_soin'),
@@ -2329,9 +2352,17 @@ function lireAbsence(f) {
     remarque: val(f, 'remarque')
   };
 }
-function majResumeAbsence(f) {
+function majResumeAbsence(f, e = null) {
   const a = lireAbsence(f);
+  const d = deces(a);
   $$('.retour-precis', f).forEach((x) => { x.hidden = !a.retour; });
+  $('.bloc-retour', f).hidden = d;
+  $('.aide-deces', f).hidden = !d;
+  $('.titre-depart', f).textContent = d ? 'Décès' : 'Départ';
+  $('.lib-debut', f).textContent = d ? 'Le' : 'À partir du';
+  const od = $('.options-deces', f);
+  od.hidden = !d;
+  if (e && ['motif', 'tournee_id', 'debut'].includes(e.target.name)) od.innerHTML = optionsDeces(a);
   const z = $('#resume-absence', f);
   if (!a.debut) { z.textContent = ''; return; }
   if (a.retour && a.retour < a.debut) { z.textContent = 'Le retour est avant le départ'; z.className = 'resume-absence txt-rouge'; return; }
@@ -2389,7 +2420,7 @@ function fabriquerPdfAbsences(liste, pans = []) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(...GRIS);
   doc.text(txtPdf(`${CONFIG.CABINET} · absences à ne pas facturer et pansements en cours`), M, 22);
   doc.text(txtPdf(`Envoyée par ${S.moi?.nom || ''}`), L - M, 16, { align: 'right' });
-  const statut = (a) => (rentre(a) ? 'Rentré' : a.retour ? `Absent, retour prévu le ${jj(a.retour)}` : 'Absent, retour non connu');
+  const statut = (a) => (deces(a) ? 'DÉCÈS : arrêter toute facturation' : closeParDeces(a) ? `Décédé le ${jj(decesDe(a.tournee_id).debut)} : ne plus facturer` : rentre(a) ? 'Rentré' : a.retour ? `Absent, retour prévu le ${jj(a.retour)}` : 'Absent, retour non connu');
   const titreBloc = (t, y) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...ACCENT); doc.text(txtPdf(t), M, y); };
   const deja = (x) => (x.envoyee_le ? `déjà sur la liste du ${jj(localDate(x.envoyee_le))}` : 'nouveau');
   titreBloc('Patients absents : passages à ne pas facturer', 32);
@@ -2407,7 +2438,7 @@ function fabriquerPdfAbsences(liste, pans = []) {
     didParseCell: (h) => {
       if (h.section !== 'body' || h.column.index !== 5 || !liste.length) return;
       const a = liste[h.row.index];
-      h.cell.styles.textColor = rentre(a) ? VERT : a.retour ? 20 : ORANGE;
+      h.cell.styles.textColor = deces(a) || closeParDeces(a) ? [180, 35, 35] : rentre(a) ? VERT : a.retour ? 20 : ORANGE;
       h.cell.styles.fontStyle = 'bold';
     }
   });
@@ -2456,9 +2487,9 @@ async function suiteEnvoiAbsences(etat, liste, pans = []) {
     ouvrirSheet('PDF prêt', `<p class="aide">${esc(S.envoiAbs.file.name)}</p><button class="btn primaire large" data-action="partager-absences-pret">Envoyer à la secrétaire</button>`);
     return;
   }
-  if (etat === 'telecharge' && !confirm("PDF enregistré. Confirmes-tu l'envoi à la secrétaire ? Les patients rentrés et les pansements terminés sortiront de la liste en cours.")) return;
+  if (etat === 'telecharge' && !confirm("PDF enregistré. Confirmes-tu l'envoi à la secrétaire ? Les patients rentrés ou décédés et les pansements terminés sortiront de la liste en cours.")) return;
   fermerSheet();
-  const archives = liste.filter(rentre).map((a) => a.id);
+  const archives = liste.filter(sortAuProchainEnvoi).map((a) => a.id);
   const finis = pans.filter(pansementFini).map((p) => p.id);
   if (liste.length) {
     const maj = new Map((await api.transmettreAbsences(liste.map((a) => a.id), archives, S.user.id)).map((a) => [a.id, a]));
@@ -2979,6 +3010,7 @@ const ACTIONS = {
   },
   'nouveau-patient': () => formPatient(),
   'nouvelle-absence': (d) => formAbsence(null, d.tournee || ''),
+  'nouveau-deces': () => formAbsence(null, '', 'deces'),
   'editer-absence': (d) => { const a = (S.absences || []).find((x) => x.id === d.id); if (a) formAbsence(a); },
   'supprimer-absence': async (d) => {
     const a = (S.absences || []).find((x) => x.id === d.id);
@@ -3272,13 +3304,29 @@ const FORMS = {
     const a = lireAbsence(f);
     if (!a.tournee_id) throw new Error('Choisis le patient');
     if (a.retour && a.retour < a.debut) throw new Error('Le retour est avant le départ');
-    if (a.retour && soinsManques(a).aucun && !confirm('Avec ces horaires, aucun soin n\'est manqué. Enregistrer quand même ?')) return;
+    if (!deces(a) && a.retour && soinsManques(a).aucun && !confirm('Avec ces horaires, aucun soin n\'est manqué. Enregistrer quand même ?')) return;
     const avant = (S.absences || []).find((x) => x.id === f.dataset.id);
     const corrigee = avant?.transmise_le && Object.keys(a).some((k) => (avant[k] ?? null) !== (a[k] ?? null));
     if (corrigee) Object.assign(a, { transmise_le: null, transmise_par: null });
     const r = await api.saveAbsence({ id: f.dataset.id || undefined, ...a });
     S.absences = [...(S.absences || []).filter((x) => x.id !== r.id), r];
-    toast(corrigee ? 'Absence corrigée : remise dans la liste en cours' : f.dataset.id ? 'Absence modifiée' : 'Absence enregistrée');
+    if (deces(a)) {
+      const t = tourneeById(a.tournee_id);
+      if (t && f.elements.deces_menu?.checked) await ajouterTournee({ id: t.id, actif: false });
+      const p = t?.patient_id ? patientById(t.patient_id) : null;
+      if (p && f.elements.deces_fiche?.checked) {
+        const maj = await api.savePatient({ id: p.id, statut: 'arrete', statut_depuis: a.debut });
+        S.patients = S.patients.map((x) => (x.id === maj.id ? maj : x));
+      }
+      if (f.elements.deces_pansements?.checked) {
+        for (const pa of pansOuverts(a)) {
+          const r2 = await api.savePansement({ id: pa.id, fin: a.debut < pa.debut ? pa.debut : a.debut });
+          S.pansements = S.pansements.map((x) => (x.id === r2.id ? r2 : x));
+        }
+      }
+    }
+    toast(deces(a) ? (corrigee ? 'Décès corrigé : remis dans la liste en cours' : f.dataset.id ? 'Décès modifié' : 'Décès noté : il partira sur la prochaine feuille')
+      : corrigee ? 'Absence corrigée : remise dans la liste en cours' : f.dataset.id ? 'Absence modifiée' : 'Absence enregistrée');
     S.garderScroll = true; render();
   },
   async pansement(f) {
@@ -3587,7 +3635,7 @@ document.addEventListener('change', (e) => {
   }
   if (/^p\d+_on$/.test(t.name || '') || /^arret_/.test(t.name || '')) majBoutonOrdo();
   if (t.id === 'envoi-pharmacie') majAdresseEnvoi();
-  if (t.form?.dataset.form === 'absence') majResumeAbsence(t.form);
+  if (t.form?.dataset.form === 'absence') majResumeAbsence(t.form, e);
   if (t.name === 'frequence') $$('.freq-bloc', t.form).forEach((b) => { b.hidden = b.dataset.freq !== t.value; });
   if (t.id === 'scan-patient' && S.scan) {
     const f = t.form;

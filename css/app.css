@@ -440,3 +440,9 @@ label[hidden] { display: none; }
 .ligne-pan .abs-nom { display: flex; flex-direction: column; }
 .ligne-pan .abs-nom small { font-weight: 400; font-size: 13px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 details.carte h3 { font-size: 14px; color: var(--doux); margin: 10px 0 2px; }
+/* Décès (feuille secrétaire) */
+.btn-deces { margin: -4px 0 12px; color: var(--doux); font-weight: 600; }
+.ligne-abs.deces .abs-nom { text-decoration: line-through; text-decoration-color: var(--doux); }
+.ligne-abs.deces .abs-dates, .l-deces { color: var(--doux); font-weight: 600; }
+.ligne-abs.deces .abs-dates::before { content: '✝ '; }
+.options-deces { margin: 4px 0 12px; display: grid; gap: 10px; }

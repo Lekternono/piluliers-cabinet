@@ -435,3 +435,6 @@ create table if not exists public.courriers (
 -- pense-bête de la feuille secrétaire ; un pansement terminé sort de la liste en cours à l'envoi. RLS membres, journal, temps réel.
 -- Migration sauvegardes_nas : journal de la sauvegarde nocturne du NAS (outils/sauvegarde-nas.sh),
 -- écrit par le rôle postgres depuis le NAS, lu par les membres (Réglages › Sauvegarde, bandeau si > 48 h sans réussite).
+
+-- Migration absences_motif_deces : motif 'deces' (sans retour, contrainte absences_deces_sans_retour) ;
+-- sort de la liste en cours au premier envoi, comme un patient rentré, et clôt l'absence sans retour du même patient.
