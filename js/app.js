@@ -1381,7 +1381,7 @@ function vueReglages() {
       <h2>Confort</h2>
       ${hapticDisponible() ? `<label class="interrupteur ligne-reglage"><span>Vibrations au toucher<small class="sous">Un léger retour quand on appuie, une double vibration quand c'est enregistré, une triple en cas d'erreur.</small></span>
         <input type="checkbox" switch data-reglage="haptique" ${hapticActif() ? 'checked' : ''}></label>`
-        : `<p class="aide ligne-reglage">Vibrations : sur iPhone, Apple ne laisse vibrer une appli web que sur les interrupteurs, comme ceux ci-dessous ou « Géré par le patient » dans une fiche médicament. Les boutons ne peuvent pas vibrer.</p>`}
+        : ''}
       <label class="interrupteur ligne-reglage"><span>Animations<small class="sous">Transitions entre les pages et écran d'ouverture animé. Coupées d'office si l'iPhone est réglé sur « Réduire les animations ».</small></span>
         <input type="checkbox" switch data-reglage="animations" ${animationsVoulues() ? 'checked' : ''}></label>
     </section>
@@ -1638,8 +1638,8 @@ function formLigne(patientId, l = null) {
       </div>
       <label>Ordonnance<select name="ordonnance_id">${opt('', 'Aucune', ordDefaut)}${ords.map((o) => opt(o.id, `${fmt(o.date_prescription)}${o.prescripteur ? ' · ' + o.prescripteur : ''}`, ordDefaut)).join('')}</select></label>
       <label>Consignes<textarea name="consignes" rows="2" placeholder="ex. à jeun, écraser, ne pas couper">${esc(x.consignes)}</textarea></label>
-      <label class="interrupteur"><input type="checkbox" switch name="gere_patient" ${x.gere_patient ? 'checked' : ''}><span><b>Géré par le patient</b> (inhalateur, insuline…) : hors pilulier et hors total, rappelé en pense-bête sur le plan de prise</span></label>
-      <label class="interrupteur"><input type="checkbox" switch name="hors_pilulier" ${x.hors_pilulier ? 'checked' : ''}><span>Hors pilulier, donné par nous (gouttes, injection…)</span></label>
+      <label class="interrupteur"><input type="checkbox" name="gere_patient" ${x.gere_patient ? 'checked' : ''}><span><b>Géré par le patient</b> (inhalateur, insuline…) : hors pilulier et hors total, rappelé en pense-bête sur le plan de prise</span></label>
+      <label class="interrupteur"><input type="checkbox" name="hors_pilulier" ${x.hors_pilulier ? 'checked' : ''}><span>Hors pilulier, donné par nous (gouttes, injection…)</span></label>
       <button class="btn primaire large" type="submit">${l ? '✓ Valider le changement' : 'Ajouter le médicament'}</button>
       ${l && l.actif ? (suspensionVisible(l)
     ? `<p class="suspension">⏸ ${esc(texteSuspension(l))}</p><button class="btn large" type="button" data-action="lever-suspension" data-id="${l.id}">Lever la suspension</button>`
@@ -1688,7 +1688,7 @@ function formOrdonnance(patientId, o = null) {
       <div class="raccourcis">${[1, 3, 6, 12].map((m) => `<button type="button" class="filtre" data-action="validite" data-mois="${m}">${m} mois</button>`).join('')}</div>
       <label>Remarque<input name="remarque" value="${esc(x.remarque)}"></label>
       ${o ? '' : `<div id="zone-archivage">${blocArchivage(patientId, x.prescripteur)}</div>`}
-      ${o ? `<label class="interrupteur"><input type="checkbox" switch name="archivee" ${o.archivee ? 'checked' : ''}><span>Archivée (remplacée par une nouvelle ordonnance)</span></label>` : ''}
+      ${o ? `<label class="interrupteur"><input type="checkbox" name="archivee" ${o.archivee ? 'checked' : ''}><span>Archivée (remplacée par une nouvelle ordonnance)</span></label>` : ''}
       <button class="btn primaire large" type="submit" id="btn-ordo">Enregistrer</button>
       ${o ? `<button class="btn danger large" type="button" data-action="supprimer-ordonnance" data-id="${o.id}">Supprimer</button>` : ''}
     </form>`);
@@ -1835,7 +1835,7 @@ function selectFrequenceOcr(x, i) {
 
 function carteProposition(x, i) {
   return `<div class="proposition ${x.on ? '' : 'off'}" data-i="${i}">
-    <label class="interrupteur"><input type="checkbox" switch name="p${i}_on" ${x.on ? 'checked' : ''}>
+    <label class="interrupteur"><input type="checkbox" name="p${i}_on" ${x.on ? 'checked' : ''}>
       <span><b>${esc(x.medicament || 'Médicament à compléter')}</b>${x.aPreciser && x.statut !== 'non-lu' ? ' · <span class="txt-orange">posologie à préciser</span>' : ''}</span></label>
     ${x.statut ? `<div class="badges gauche statut">${etiquetteStatut(x)}</div>` : ''}
     <div class="deux">
@@ -1849,7 +1849,7 @@ function carteProposition(x, i) {
       <label>Forme<select name="p${i}_forme">${FORMES.map((f) => opt(f, f, x.forme)).join('')}</select></label>
       <label>Si besoin<input name="p${i}_si_besoin" value="${esc(x.si_besoin)}"></label>
     </div>
-    <label class="interrupteur petit-inter"><input type="checkbox" switch name="p${i}_patient" ${gerePatientParDefaut(x) ? 'checked' : ''}><span>Géré par le patient (hors pilulier et hors total)</span></label>
+    <label class="interrupteur petit-inter"><input type="checkbox" name="p${i}_patient" ${gerePatientParDefaut(x) ? 'checked' : ''}><span>Géré par le patient (hors pilulier et hors total)</span></label>
     <input type="hidden" name="p${i}_cis" value="${esc(x.cis)}">
     ${x.source ? `<p class="sous source">Lu sur l'ordonnance : « ${esc(x.source)} »</p>` : ''}
   </div>`;
@@ -1877,7 +1877,7 @@ function rendreOcr() {
     ${absents.length ? `<div class="absents">
       <h3>En cours mais absents de cette ordonnance (${absents.length})</h3>
       <p class="aide">Une ordonnance de spécialiste ne reprend souvent qu'une partie du traitement : coche uniquement les arrêts certains.</p>
-      ${absents.map((l) => `<label class="interrupteur"><input type="checkbox" switch name="arret_${l.id}"><span>Arrêter <b>${esc(nomLigne(l))}</b> (${posoTexte(l)})</span></label>`).join('')}
+      ${absents.map((l) => `<label class="interrupteur"><input type="checkbox" name="arret_${l.id}"><span>Arrêter <b>${esc(nomLigne(l))}</b> (${posoTexte(l)})</span></label>`).join('')}
     </div>` : ''}
     <details class="texte-lu"><summary>Texte lu sur l'ordonnance</summary><pre>${esc(o.texte)}</pre></details>
   </div>`;
@@ -2023,7 +2023,7 @@ function formPharmacie(ph = {}) {
       <label>Portable pour les SMS<input name="sms" type="tel" inputmode="tel" value="${esc(ph.sms)}" placeholder="06… (reçoit les ordonnances par SMS)"></label>
       <label>Téléphone<input name="telephone" type="tel" value="${esc(ph.telephone)}"></label>
       <label>Adresse<input name="adresse" value="${esc(ph.adresse)}"></label>
-      ${ph.id ? `<label class="interrupteur"><input type="checkbox" switch name="actif" ${ph.actif ? 'checked' : ''}><span>Proposée dans les menus</span></label>` : ''}
+      ${ph.id ? `<label class="interrupteur"><input type="checkbox" name="actif" ${ph.actif ? 'checked' : ''}><span>Proposée dans les menus</span></label>` : ''}
       <button class="btn primaire large" type="submit">Enregistrer</button>
     </form>`);
 }
@@ -2356,7 +2356,7 @@ function formTournee(t) {
         <label>Nom *<input name="nom" required value="${esc(t.nom)}" autocapitalize="characters"></label>
         <label>Prénom<input name="prenom" value="${esc(t.prenom)}"></label>
       </div>
-      <label class="interrupteur"><input type="checkbox" switch name="actif" ${t.actif ? 'checked' : ''}><span>Proposé dans le menu des absences</span></label>
+      <label class="interrupteur"><input type="checkbox" name="actif" ${t.actif ? 'checked' : ''}><span>Proposé dans le menu des absences</span></label>
       <button class="btn primaire large" type="submit">Enregistrer</button>
       <button class="btn large" type="button" data-action="liste-tournee">Retour à la liste</button>
     </form>`);
@@ -2598,7 +2598,7 @@ function blocArchivage(patientId, prescripteur) {
   const cle = clePrescripteur(prescripteur);
   return `<fieldset class="archivage"><h3>Ordonnances remplacées</h3>
     <p class="aide">Cochées = archivées à l'enregistrement : leurs alertes de renouvellement s'arrêtent.</p>
-    ${anciennes.map((o) => { const c = clePrescripteur(o.prescripteur); return `<label class="interrupteur"><input type="checkbox" switch name="archiver" value="${o.id}" ${!c || !cle || c === cle ? 'checked' : ''}>
+    ${anciennes.map((o) => { const c = clePrescripteur(o.prescripteur); return `<label class="interrupteur"><input type="checkbox" name="archiver" value="${o.id}" ${!c || !cle || c === cle ? 'checked' : ''}>
       <span>${fmt(o.date_prescription)}${o.prescripteur ? ` · ${esc(o.prescripteur)}` : ''}${o.date_fin ? ` · fin le ${fmt(o.date_fin)}` : ''}</span></label>`; }).join('')}
   </fieldset>`;
 }
