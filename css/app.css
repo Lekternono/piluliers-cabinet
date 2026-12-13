@@ -441,7 +441,13 @@ label[hidden] { display: none; }
 .ligne-pan .abs-nom small { font-weight: 400; font-size: 13px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 details.carte h3 { font-size: 14px; color: var(--doux); margin: 10px 0 2px; }
 /* Décès (feuille secrétaire) */
-.btn-deces { margin: -4px 0 12px; color: var(--doux); font-weight: 600; }
+.btn.btn-deces {
+  margin: -4px 0 12px; color: #fff; font-weight: 700;
+  background: #3A3D52; border-color: #3A3D52;
+  box-shadow: 0 6px 14px -6px rgba(21, 25, 60, .55), inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+.btn.btn-deces:active { background: #2A2C3D; }
+@media (prefers-color-scheme: dark) { .btn.btn-deces { background: #5B5F78; border-color: #5B5F78; } }
 .ligne-abs.deces .abs-nom { text-decoration: line-through; text-decoration-color: var(--doux); }
 .ligne-abs.deces .abs-dates, .l-deces { color: var(--doux); font-weight: 600; }
 .ligne-abs.deces .abs-dates::before { content: '✝ '; }
