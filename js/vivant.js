@@ -44,7 +44,7 @@ export function haptique(type = 'leger') {
 // Un petit « tic » à chaque appui sur un bouton, un lien, un onglet ; une sélection pour les cases à cocher
 document.addEventListener('click', (e) => {
   const el = e.target.closest?.('button, a[href], [data-action], summary');
-  if (!el || el.disabled || el.closest('.sheet-fantome, #ouverture')) return;
+  if (!el || el.disabled || el.closest('.sheet-fantome')) return;
   haptique(el.closest('.tabbar, .filtre, .visio-choix') ? 'selection' : 'leger');
 }, true);
 document.addEventListener('change', (e) => {
@@ -66,23 +66,62 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 // Écran d'ouverture
 // ---------------------------------------------------------------------
 const DUREE_MINI = 1650; // le temps que le pilulier se remplisse
-let ouvertureFinie = false;
 let passer = false;
-const ouverture = document.getElementById('ouverture');
-ouverture?.addEventListener('click', () => { passer = true; }, { once: true });
+const MODELE = document.getElementById('ouverture')?.outerHTML || '';
+document.getElementById('ouverture')?.addEventListener('click', () => { passer = true; }, { once: true });
+const ouvertureVisible = () => { const el = document.getElementById('ouverture'); return !!el && !el.classList.contains('fin'); };
 
-export function finOuverture() {
-  if (ouvertureFinie) return;
-  ouvertureFinie = true;
+// Fait disparaître l'écran d'ouverture (sauf s'il sert de verrou Face ID)
+let attenteFin = null;
+export function finOuverture({ immediat = false } = {}) {
   const el = document.getElementById('ouverture');
-  if (!el) return;
+  if (!el || el.classList.contains('verrou') || el.classList.contains('fin')) return;
   if (!animationsActives()) { el.remove(); return; }
-  const reste = passer ? 0 : Math.max(0, DUREE_MINI - performance.now());
-  setTimeout(() => {
+  const reste = immediat || passer ? 0 : Math.max(0, DUREE_MINI - performance.now());
+  clearTimeout(attenteFin);
+  attenteFin = setTimeout(() => {
+    if (el.classList.contains('verrou')) return;
     el.classList.add('fin');
     rejouerEntree();
     setTimeout(() => el.remove(), 550);
   }, reste);
+}
+
+// ---------------------------------------------------------------------
+// Verrou Face ID dans l'écran d'ouverture : une seule page, Face ID part tout seul
+// ---------------------------------------------------------------------
+const ICON_FACEID = '<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5c1.5 1.2 3.5 1.2 5 0"/></svg>';
+export function montrerVerrou(prenom = '') {
+  let el = document.getElementById('ouverture');
+  if (!el || el.classList.contains('fin')) {
+    // retour dans l'appli après 3 minutes : même écran, sans rejouer le remplissage
+    el?.remove();
+    document.body.insertAdjacentHTML('afterbegin', MODELE);
+    el = document.getElementById('ouverture');
+    el.classList.add('statique');
+  }
+  clearTimeout(attenteFin);
+  el.classList.add('verrou');
+  if (!el.querySelector('.ou-verrou')) {
+    el.querySelector('.ou-scene').insertAdjacentHTML('beforeend', `<div class="ou-verrou">
+      <span class="ou-bonjour"></span>
+      <button class="ou-faceid" data-action="deverrouiller">${ICON_FACEID}<span>Déverrouiller</span></button>
+      <button class="ou-lien" data-action="deconnexion">Se déconnecter</button>
+    </div>`);
+  }
+  el.querySelector('.ou-bonjour').textContent = prenom ? `Bonjour ${prenom}` : '';
+}
+export function etatVerrou(attente) {
+  const b = document.querySelector('#ouverture .ou-faceid');
+  if (!b) return;
+  b.classList.toggle('attente', attente);
+  b.querySelector('span').textContent = attente ? 'Face ID…' : 'Déverrouiller';
+}
+export function quitterVerrou() {
+  const el = document.getElementById('ouverture');
+  if (!el?.classList.contains('verrou')) return;
+  el.classList.remove('verrou');
+  finOuverture({ immediat: true });
 }
 
 // ---------------------------------------------------------------------
@@ -100,7 +139,7 @@ export function animerVue(r) {
   const onglet = ongletDe(r[0]);
   const changeOnglet = ongletPrecedent !== null && onglet !== ongletPrecedent;
   ongletPrecedent = onglet;
-  if (!ouvertureFinie && document.getElementById('ouverture')) return; // l'écran d'ouverture la jouera en partant
+  if (ouvertureVisible()) return; // l'écran d'ouverture la jouera en partant
   const sens = avant === null || changeOnglet ? 'fondu' : r.length > avant ? 'avant' : r.length < avant ? 'arriere' : 'fondu';
   jouer(sens, changeOnglet);
 }

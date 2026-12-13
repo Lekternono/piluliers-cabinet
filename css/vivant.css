@@ -80,10 +80,26 @@ input[switch] { width: auto; height: auto; flex: none; }
 /* Visionneuse d'ordonnance */
 .visio { animation: v-zoom .28s var(--doux-sortie); }
 
-/* ─── Verrou Face ID ─── */
-.faceid { width: 64px; height: 64px; margin: 4px auto 14px; color: var(--accent); display: block; }
-.faceid svg { width: 64px; height: 64px; stroke-width: 1.6; }
-.faceid .scan { animation: v-scan 2.2s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+/* ─── Verrou Face ID intégré à l'écran d'ouverture ─── */
+#ouverture.verrou, #ouverture.statique { animation: none; }
+#ouverture.statique :is(.ou-boite, .ou-case, .ou-jour, .ou-pil, h1, p) { animation: none; }
+#ouverture .ou-verrou { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 34px; animation: v-monte .5s var(--doux-sortie) .5s backwards; }
+#ouverture.statique .ou-verrou { animation-delay: 0s; }
+#ouverture .ou-bonjour { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, .85); min-height: 1em; }
+#ouverture .ou-faceid {
+  display: inline-flex; align-items: center; gap: 10px; font: inherit; font-size: 17px; font-weight: 700; color: #fff; cursor: pointer;
+  padding: 14px 26px 14px 20px; border-radius: 999px; min-width: 210px; justify-content: center;
+  background: rgba(255, 255, 255, .16); border: .5px solid rgba(255, 255, 255, .34);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .25), 0 14px 30px -12px rgba(0, 0, 0, .5);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  transition: transform .18s var(--ressort), opacity .2s;
+}
+#ouverture .ou-faceid:active { transform: scale(.95); }
+#ouverture .ou-faceid svg { width: 26px; height: 26px; stroke-width: 1.7; }
+#ouverture .ou-faceid.attente { opacity: .75; }
+#ouverture .ou-faceid.attente svg { animation: v-respire 1.2s ease-in-out infinite; }
+#ouverture .ou-lien { background: none; border: 0; font: inherit; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .6); padding: 8px; cursor: pointer; }
+@keyframes v-respire { 50% { transform: scale(.86); opacity: .6; } }
 
 /* ─── Images clés ─── */
 @keyframes v-monte { from { opacity: 0; transform: translateY(14px); } }
@@ -97,7 +113,6 @@ input[switch] { width: auto; height: auto; flex: none; }
 @keyframes v-sheet-sort { to { transform: translateY(105%); } }
 @keyframes v-zoom { from { opacity: 0; transform: scale(.96); } }
 @keyframes v-secoue { 0%, 100% { transform: translate(-50%, 0); } 20% { transform: translate(calc(-50% - 7px), 0); } 40% { transform: translate(calc(-50% + 6px), 0); } 60% { transform: translate(calc(-50% - 4px), 0); } 80% { transform: translate(calc(-50% + 2px), 0); } }
-@keyframes v-scan { 0%, 100% { transform: translateY(-7px); opacity: .25; } 50% { transform: translateY(7px); opacity: 1; } }
 
 /* ─── Moins de mouvements : on coupe tout ─── */
 /* (la roue de chargement continue de tourner : elle indique que quelque chose se passe) */

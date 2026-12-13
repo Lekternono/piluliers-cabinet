@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { createApi } from './api.js';
 import { createDemoApi } from './demo.js';
 import { creerZip } from './zip.js';
-import { haptique, hapticActif, hapticDisponible, animationsVoulues, regler, animerVue, finOuverture, sortieSheet } from './vivant.js';
+import { haptique, hapticActif, hapticDisponible, animationsVoulues, regler, animerVue, finOuverture, sortieSheet, montrerVerrou, etatVerrou, quitterVerrou } from './vivant.js';
 import { lireDocument, etapeLecture, analyserOrdonnance, analyserPosologie, analyserPatient, normaliser, titre, formeDepuisBdpm, lienFicheOfficielle, rendrePdf } from './ocr.js';
 
 // =====================================================================
@@ -193,7 +193,8 @@ function appliquerCopie(c) {
 function modeHorsLigne(c) {
   S.user = c.user; S.moi = c.moi;
   appliquerCopie(c);
-  if (verrouActif()) S.verrouille = true;
+  if (verrouActif()) { S.verrouille = true; S.essaiAuto = false; }
+  S.pret = true;
   render();
 }
 async function joignable() {
@@ -227,7 +228,7 @@ async function prechargerScans() {
 }
 
 function reinitialiser() {
-  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], pansements: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null });
+  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], pansements: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null, pret: false });
   S.membres = new Map(); S.photos = new Map();
 }
 
@@ -239,10 +240,11 @@ async function connecte(user) {
     throw e;
   }
   if (S.moi) {
-    if (!api.demo && verrouActif()) S.verrouille = true;
+    if (!api.demo && verrouActif()) { S.verrouille = true; S.essaiAuto = false; renderVerrou(); } // Face ID pendant le chargement
     await charger();
     ecouterCollegues();
   }
+  S.pret = true;
   render();
 }
 
@@ -328,6 +330,7 @@ function route() {
 
 function render(opts = {}) {
   if (!opts.garderSheet) fermerSheet();
+  if (!S.verrouille) quitterVerrou();
   if (!S.user) return renderAuth();
   if (S.recuperation) return renderNouveauMdp();
   if (!S.moi) return renderRejoindre();
@@ -1498,16 +1501,24 @@ function renderNouveauMdp() {
   </form>`);
 }
 
-const ICON_FACEID = `<svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
-  <path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 15.5c1.5 1.2 3.5 1.2 5 0"/><path class="scan" d="M3.5 12h17" stroke-width="1.2" opacity=".6"/></svg>`;
+// Verrou : affiché dans l'écran d'ouverture (une seule page), Face ID lancé tout seul
 function renderVerrou() {
-  ecranAuth(`<div class="carte centre">
-    <span class="faceid">${ICON_FACEID}</span>
-    <h2>Bonjour ${esc((S.moi?.nom || '').split(' ')[0])}</h2>
-    <p class="sous">L'appli est verrouillée</p>
-    <button class="btn primaire large" data-action="deverrouiller">Déverrouiller avec Face ID</button>
-    <button class="lien" data-action="deconnexion">Se déconnecter</button>
-  </div>`);
+  app.innerHTML = '';
+  montrerVerrou((S.moi?.nom || '').split(' ')[0]);
+  if (!S.essaiAuto) { S.essaiAuto = true; tenterDeverrouillage(true); }
+}
+async function tenterDeverrouillage(auto = false) {
+  if (S.deverrouEnCours) return;
+  S.deverrouEnCours = true;
+  etatVerrou(true);
+  try {
+    await deverrouiller();
+    S.verrouille = false;
+    if (S.pret) render(); // sinon l'appli s'affichera dès la fin du chargement
+  } catch {
+    etatVerrou(false);
+    if (!auto) toast('Face ID non reconnu ou annulé', 'err');
+  } finally { S.deverrouEnCours = false; }
 }
 
 // =====================================================================
@@ -2943,7 +2954,7 @@ async function deverrouiller() {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { S.masqueLe = Date.now(); return; }
   if (S.masqueLe && Date.now() - S.masqueLe > 15e3) (S.horsLigne ? reconnecter() : majArrierePlan()); // retour dans l'appli : on recharge
-  if (S.moi && !api?.demo && verrouActif() && S.masqueLe && Date.now() - S.masqueLe > 3 * 60e3) { S.verrouille = true; render(); }
+  if (S.moi && !api?.demo && verrouActif() && S.masqueLe && Date.now() - S.masqueLe > 3 * 60e3) { S.verrouille = true; S.essaiAuto = false; render(); }
 });
 
 // =====================================================================
@@ -3202,9 +3213,7 @@ const ACTIONS = {
   'partager-pdf-pret': async () => { if (S.pdfPret && await partagerFichier(S.pdfPret)) fermerSheet(); },
   'verrou-on': async () => { await activerVerrou(); toast('Verrou Face ID activé'); render(); },
   'verrou-off': () => { localStorage.removeItem(CLE_VERROU); toast('Verrou désactivé'); render(); },
-  deverrouiller: async () => {
-    try { await deverrouiller(); S.verrouille = false; render(); } catch { toast('Face ID non reconnu ou annulé', 'err'); }
-  },
+  deverrouiller: () => tenterDeverrouillage(false),
   sauvegarder: () => lancerSauvegarde(),
   'enregistrer-sauvegarde': () => enregistrerSauvegarde()
 };
