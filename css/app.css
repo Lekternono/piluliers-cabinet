@@ -452,3 +452,5 @@ details.carte h3 { font-size: 14px; color: var(--doux); margin: 10px 0 2px; }
 .ligne-abs.deces .abs-dates, .l-deces { color: var(--doux); font-weight: 600; }
 .ligne-abs.deces .abs-dates::before { content: '✝ '; }
 .options-deces { margin: 4px 0 12px; display: grid; gap: 10px; }
+.btn.btn-whatsapp { background: #1E9E52; border-color: #1E9E52; color: #fff; }
+.btn.btn-whatsapp:active { background: #178444; }

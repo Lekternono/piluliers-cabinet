@@ -2245,8 +2245,8 @@ function vueAbsences() {
         : '<p class="vide">Aucun pansement en cours.</p>'}
     </section>
     <section class="carte">
-      <button class="btn primaire large" data-action="pdf-absences" ${liste.length || pans.length ? '' : 'disabled'}>Envoyer la feuille à la secrétaire (PDF)</button>
-      <p class="aide">${dernierEnvoi ? `Dernier envoi le ${fmt(localDate(dernierEnvoi))}. ` : ''}${sorties
+      <button class="btn primaire large btn-whatsapp" data-action="pdf-absences" ${liste.length || pans.length ? '' : 'disabled'}>Envoyer sur WhatsApp à la secrétaire</button>
+      <p class="aide">Choisir WhatsApp puis le groupe du cabinet : le PDF part avec un résumé lisible sans l'ouvrir. ${dernierEnvoi ? `Dernier envoi le ${fmt(localDate(dernierEnvoi))}. ` : ''}${sorties
         ? `Après l'envoi, ${sorties} quitte${nbRentres + nbFinis > 1 ? 'nt' : ''} la liste. Le reste y demeure.`
         : 'Les absences et pansements en cours restent dans la liste après l\'envoi.'}</p>
     </section>
@@ -2469,9 +2469,11 @@ function fabriquerPdfAbsences(liste, pans = []) {
   return new File([doc.output('blob')], `Feuille secretaire ${fmt(today()).replace(/\//g, '-')}.pdf`, { type: 'application/pdf' });
 }
 // Partage avec résultat : 'envoye', 'annule' (feuille de partage fermée), 'refuse' (geste trop ancien sur iPhone), 'telecharge'
-async function partagerPdfEtat(file) {
+async function partagerPdfEtat(file, texte = '') {
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: file.name.replace(/\.pdf$/, '') }); return 'envoye'; }
+    const donnees = { files: [file], title: file.name.replace(/\.pdf$/, '') };
+    if (texte && navigator.canShare({ ...donnees, text: texte })) donnees.text = texte; // WhatsApp : légende du PDF
+    try { await navigator.share(donnees); return 'envoye'; }
     catch (e) { if (e.name === 'AbortError') return 'annule'; if (e.name !== 'NotAllowedError') throw e; return 'refuse'; }
   }
   const url = URL.createObjectURL(file);
@@ -2483,8 +2485,8 @@ async function partagerPdfEtat(file) {
 async function suiteEnvoiAbsences(etat, liste, pans = []) {
   if (etat === 'annule') { toast("Envoi annulé : la liste n'a pas changé", 'info'); return; }
   if (etat === 'refuse') {
-    S.envoiAbs = { file: S.envoiAbs?.file, liste, pans };
-    ouvrirSheet('PDF prêt', `<p class="aide">${esc(S.envoiAbs.file.name)}</p><button class="btn primaire large" data-action="partager-absences-pret">Envoyer à la secrétaire</button>`);
+    S.envoiAbs = { file: S.envoiAbs?.file, texte: S.envoiAbs?.texte, liste, pans };
+    ouvrirSheet('Feuille prête', `<p class="aide">${esc(S.envoiAbs.file.name)}</p><button class="btn primaire large btn-whatsapp" data-action="partager-absences-pret">Envoyer sur WhatsApp</button>`);
     return;
   }
   if (etat === 'telecharge' && !confirm("PDF enregistré. Confirmes-tu l'envoi à la secrétaire ? Les patients rentrés ou décédés et les pansements terminés sortiront de la liste en cours.")) return;
@@ -2503,13 +2505,29 @@ async function suiteEnvoiAbsences(etat, liste, pans = []) {
   toast(n ? `Feuille envoyée · ${n} ligne${n > 1 ? 's' : ''} retirée${n > 1 ? 's' : ''} de la liste` : 'Feuille envoyée');
   S.garderScroll = true; render();
 }
+// Message qui accompagne le PDF dans WhatsApp : l'essentiel lisible sans ouvrir le fichier,
+// les nouveautés depuis la dernière feuille en premier
+function resumeWhatsapp(liste, pans) {
+  const nom = (x) => nomAbsence(x).replace(/\s+/g, ' ');
+  const nf = (a) => texteNonFacture(a).replace(/^Ne pas facturer /, '').replace(/^Décès : plus aucun soin à facturer /, 'plus aucun soin ');
+  const nouveau = (x) => (x.envoyee_le ? '' : ' 🆕');
+  const lignes = [`*Feuille de facturation du ${fmt(today())}*`, `_Envoyée par ${S.moi?.nom || ''}_`];
+  const morts = liste.filter((a) => deces(a));
+  const autres = liste.filter((a) => !deces(a));
+  if (morts.length) lignes.push('', '*✝ Décès : arrêter toute facturation*', ...morts.map((a) => `• ${nom(a)} : ${nf(a)}${nouveau(a)}`));
+  if (autres.length) lignes.push('', '*Absences : ne pas facturer*', ...autres.map((a) => `• ${nom(a)} (${MOTIFS[a.motif].toLowerCase()}) : ${closeParDeces(a) ? `${nf(a)}` : sortAuProchainEnvoi(a) ? `rentré · ${nf(a)}` : nf(a)}${nouveau(a)}`));
+  if (pans.length) lignes.push('', '*Pansements : à facturer en plus*', ...pans.map((p) => `• ${nom(p)} : ${p.soin} · ${pansementFini(p) ? `*terminé le ${jj(p.fin)}*` : p.fin ? `jusqu'au ${jj(p.fin)}` : `depuis le ${jj(p.debut)}`}${nouveau(p)}`));
+  lignes.push('', '🆕 = nouveau depuis la dernière feuille · détail dans le PDF');
+  return lignes.join('\n');
+}
 async function envoyerPdfAbsences() {
   const liste = enCoursListe(), pans = pansementsEnCours();
   if (!liste.length && !pans.length) { toast('Rien dans la liste en cours', 'info'); return; }
   if (!window.jspdf?.jsPDF?.API?.autoTable) { toast('Préparation du PDF…', 'info'); await prechargerPdf(); }
   const file = fabriquerPdfAbsences(liste, pans);
-  S.envoiAbs = { file, liste, pans };
-  await suiteEnvoiAbsences(await partagerPdfEtat(file), liste, pans);
+  const texte = resumeWhatsapp(liste, pans);
+  S.envoiAbs = { file, texte, liste, pans };
+  await suiteEnvoiAbsences(await partagerPdfEtat(file, texte), liste, pans);
 }
 
 // =====================================================================
@@ -3034,7 +3052,7 @@ const ACTIONS = {
     S.pansements = S.pansements.map((p) => (p.id === r.id ? r : p));
     toast('Remis dans la liste en cours'); S.garderScroll = true; render();
   },
-  'partager-absences-pret': async () => { if (S.envoiAbs?.file) await suiteEnvoiAbsences(await partagerPdfEtat(S.envoiAbs.file), S.envoiAbs.liste, S.envoiAbs.pans); },
+  'partager-absences-pret': async () => { if (S.envoiAbs?.file) await suiteEnvoiAbsences(await partagerPdfEtat(S.envoiAbs.file, S.envoiAbs.texte), S.envoiAbs.liste, S.envoiAbs.pans); },
   'remettre-absence': async (d) => {
     const r = await api.saveAbsence({ id: d.id, transmise_le: null, transmise_par: null });
     S.absences = S.absences.map((a) => (a.id === r.id ? r : a));
