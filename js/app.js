@@ -346,6 +346,7 @@ function render(opts = {}) {
   else if (page === 'tableau') v = vueTableau(id);
   else if (page === 'absences') v = vueAbsences();
   else v = vueAccueil();
+  document.body.classList.remove('fond-indigo');
   app.innerHTML = shell(v);
   document.body.classList.toggle('sans-onglets', v.nav === false);
   animerVue([page, id, sous].filter(Boolean));
@@ -753,10 +754,20 @@ function listePatientsHtml() {
     return !r || `${p.nom} ${p.prenom}`.toLowerCase().includes(r);
   });
   if (!ps.length) return '<p class="vide">Aucun patient.</p>';
-  // Liste volontairement sobre : le nom et le prénom seulement, par ordre alphabétique
-  return ps.slice().sort((a, b) => nomPatient(a).localeCompare(nomPatient(b), 'fr')).map((p) => `<a class="ligne-liste ligne-nom" href="#/patient/${p.id}">
-      <strong>${esc(nomPatient(p))}</strong><span class="chevron">›</span></a>`).join('');
+  // Par ordre alphabétique : initiales, nom, et une ligne d'état (lieu du pilulier, médicaments récupérés)
+  return ps.slice().sort((a, b) => nomPatient(a).localeCompare(nomPatient(b), 'fr')).map((p) => {
+    const d = derniereDelivrance(p.id);
+    const etat = [p.lieu_preparation === 'domicile' ? 'Pilulier à domicile' : 'Pilulier au cabinet',
+      d && p.statut === 'actif' ? `<span class="stock ${couleurStock(d)}">médicaments ${ecart(today(), d.date_fin) < 0 ? 'épuisés' : `jusqu'au ${fmt(d.date_fin).slice(0, 5)}`}</span>` : ''].filter(Boolean).join(' · ');
+    return `<a class="ligne-liste ligne-patient" href="#/patient/${p.id}">
+      <span class="avatar" style="--teinte:${teinte(p)}">${esc(initiales(p))}</span>
+      <div><strong>${esc(nomPatient(p))}</strong><small>${etat}</small></div>
+      ${statutBadge(p)}<span class="chevron">›</span></a>`;
+  }).join('');
 }
+const initiales = (p) => `${(p.nom || '').trim()[0] || ''}${(p.prenom || '').trim()[0] || ''}`.toUpperCase();
+// Teinte stable par patient (même nom = même couleur), dans la gamme indigo-bleu-vert de l'appli
+const teinte = (p) => { let h = 0; for (const c of `${p.nom}${p.prenom}`) h = (h * 31 + c.charCodeAt(0)) % 360; return 190 + (h % 110); };
 
 function vuePatients() {
   const f = (k, t) => `<button class="filtre ${S.filtre === k ? 'actif' : ''}" data-action="filtre" data-f="${k}">${t}</button>`;
@@ -810,7 +821,7 @@ const infoOfficielle = (cis) => `Lié à la base officielle · <a href="${lienFi
 function carteLigne(l) {
   const ord = l.ordonnance_id ? S.ordonnances.find((o) => o.id === l.ordonnance_id) : null;
   const ouvert = S.ouverts.has(l.id);
-  const poso = totalJour(l) ? `<div class="poso">${MOMENTS.map(([k, t]) => `<div class="${Number(l[k]) ? '' : 'zero'}"><span>${t}</span><b>${Number(l[k]) ? q(l[k]) : '–'}</b></div>`).join('')}</div>` : '';
+  const poso = totalJour(l) ? `<div class="poso">${MOMENTS.map(([k, t]) => `<div class="m-${k} ${Number(l[k]) ? '' : 'zero'}"><span>${t}</span><b>${Number(l[k]) ? q(l[k]) : '–'}</b></div>`).join('')}</div>` : '';
   const particulier = [!quotidien(l) ? `<b>${esc(joursTexte(l))}</b>` : '', l.gere_patient ? 'géré par le patient' : l.hors_pilulier ? 'hors pilulier' : ''].filter(Boolean).join(' · ');
   const susp = suspensionVisible(l) ? `<p class="suspension ${suspensionEnCours(l) ? '' : 'a-venir'}">⏸ ${esc(texteSuspension(l))}</p>` : '';
   return `<article class="med ${l.actif ? '' : 'arrete'} ${suspensionEnCours(l) ? 'suspendu' : ''} ${ouvert ? 'ouvert' : ''}" data-action="details-ligne" data-id="${l.id}">
@@ -860,12 +871,15 @@ function vueFiche(id) {
     <section class="carte entete-patient">
       <div class="nom-patient"><h2>${esc(nomPatient(p))}</h2>${statutBadge(p)}</div>
       <p class="sous">${p.date_naissance ? `Né(e) le ${fmt(p.date_naissance)} · ${age(p.date_naissance)}` : 'Date de naissance non renseignée'}</p>
+      ${p.allergies ? `<div class="bandeau-allergie"><b>⚠ Allergies</b>${esc(p.allergies)}</div>` : ''}
       ${info('Pilulier', p.lieu_preparation === 'domicile' ? 'préparé à domicile' : 'préparé au cabinet')}
-      ${(() => { const d = derniereDelivrance(p.id); return `<div class="info-ligne"><span>Médicaments</span><b>${d
-        ? `<span class="txt-${couleurStock(d)}">${esc(texteStock(d))}</span><br><small class="sous">${d.duree_mois} mois récupérés le ${fmt(d.date_retrait).slice(0, 5)}${d.par ? ` par ${esc(quiEst(d.par))}` : ''}</small>${noteDelivrance(d)}<span class="liens-note"><button class="lien petit" data-action="recuperation" data-patient="${p.id}">Nouveaux médicaments récupérés</button><button class="lien petit" data-action="note-delivrance" data-id="${d.id}">${d.note ? 'Modifier la note' : 'Ajouter une note'}</button></span>`
-        : `<button class="lien petit" data-action="recuperation" data-patient="${p.id}">Noter un retrait à la pharmacie</button>`}</b></div>`; })()}
+      ${(() => { const d = derniereDelivrance(p.id); return d ? `<div class="bloc-stock ${couleurStock(d)}">
+        <div class="stock-tete"><i></i><span>Médicaments</span><b>${esc(texteStock(d))}</b></div>
+        <small class="sous">${d.duree_mois} mois récupéré${d.duree_mois > 1 ? 's' : ''} le ${fmt(d.date_retrait).slice(0, 5)}${d.par ? ` par ${esc(quiEst(d.par))}` : ''}</small>
+        ${noteDelivrance(d)}
+        <div class="stock-actions"><button class="btn petit" data-action="recuperation" data-patient="${p.id}">＋ Nouveau retrait</button><button class="btn petit" data-action="note-delivrance" data-id="${d.id}">${d.note ? 'Modifier la note' : 'Ajouter une note'}</button></div>
+      </div>` : `<div class="info-ligne"><span>Médicaments</span><b><button class="lien petit" data-action="recuperation" data-patient="${p.id}">Noter un retrait à la pharmacie</button></b></div>`; })()}
       ${p.statut !== 'actif' && p.statut_depuis ? info('Statut', `${STATUTS[p.statut]} depuis le ${fmt(p.statut_depuis)}`, 'rouge') : ''}
-      ${info('Allergies', p.allergies, 'rouge')}
       ${info('Consignes', p.consignes, 'orange')}
       ${info('Médecin', p.medecin)}
       ${pharmacieById(p.pharmacie_id) ? (() => { const ph = pharmacieById(p.pharmacie_id); return `<div class="info-ligne"><span>Pharmacie</span><b>${esc(ph.nom)}${ph.telephone ? ` · <a href="tel:${esc(ph.telephone.replace(/\s/g, ''))}">${esc(ph.telephone)}</a>` : ''}${ph.email ? '' : ' · <span class="txt-orange">e-mail à renseigner</span>'}</b></div>`; })() : info('Pharmacie', p.pharmacie)}
@@ -1045,7 +1059,7 @@ function grillePilulier(c) {
       <thead><tr><th></th>${idx.map((i) => `<th><span>${JC[isoDay(c.dates[i])]}</span>${parse(c.dates[i]).getDate()}</th>`).join('')}</tr></thead>
       <tbody>${MOMENTS.map(([k, t]) => {
         const freq = valeurFrequente(c.cases[k].map((x) => x.cle));
-        return `<tr><th>${t}</th>${idx.map((i) => {
+        return `<tr class="m-${k}"><th>${t}</th>${idx.map((i) => {
           const x = c.cases[k][i];
           return `<td class="${x.n || x.autres ? '' : 'vide'} ${x.cle !== freq ? 'diff' : ''}">${x.n || '–'}${x.demi ? '<sup>½</sup>' : ''}${x.autres ? '<sub>+</sub>' : ''}</td>`;
         }).join('')}</tr>`;
@@ -1103,8 +1117,8 @@ function vuePreparation(id) {
     </section>
 
     ${c.moments.map((m) => `
-      <section class="carte moment">
-        <h2>${m.t}</h2>
+      <section class="carte moment m-${m.k}">
+        <h2><i class="pastille-moment"></i>${m.t}</h2>
         <p class="resume">${esc(resumeMoment(m.k))}</p>
         ${m.rangs.map((r) => `<div class="rang">
           <span class="qte">${q(r.qte)}</span>
@@ -1191,10 +1205,10 @@ function vuePlan(id) {
       ${p.allergies ? `<p class="plan-alerte">Allergies : ${esc(p.allergies)}</p>` : ''}
       <table>
         <colgroup><col class="col-med">${MOMENTS.map(() => '<col class="col-moment">').join('')}<col class="col-rem"></colgroup>
-        <thead><tr><th>Médicament</th>${MOMENTS.map(([, t]) => `<th><span class="long">${t}</span><span class="court">${{ Matin: 'Mat.', Midi: 'Midi', Soir: 'Soir', Nuit: 'Nuit' }[t]}</span></th>`).join('')}<th>Remarques</th></tr></thead>
+        <thead><tr><th>Médicament</th>${MOMENTS.map(([k, t]) => `<th class="m-${k}"><span class="long">${t}</span><span class="court">${{ Matin: 'Mat.', Midi: 'Midi', Soir: 'Soir', Nuit: 'Nuit' }[t]}</span></th>`).join('')}<th>Remarques</th></tr></thead>
         <tbody>${ls.map((l, i) => `${!dansPilulier(l) && (i === 0 || dansPilulier(ls[i - 1])) ? `<tr class="plan-separation"><th colspan="6">${SEPARATION_PLAN}</th></tr>` : ''}<tr class="${dansPilulier(l) ? '' : 'hors'}">
           <td><b>${esc(l.medicament)}</b> ${esc(l.dosage || '')}<br><small>${moleculeDe(l) ? `<i>${esc(moleculeDe(l))}</i> · ` : ''}${esc(l.forme || '')}</small></td>
-          ${MOMENTS.map(([k]) => `<td class="c">${Number(l[k]) ? q(l[k]) : ''}</td>`).join('')}
+          ${MOMENTS.map(([k]) => `<td class="c m-${k}">${Number(l[k]) ? q(l[k]) : ''}</td>`).join('')}
           <td><small>${remarques(l).map(esc).join('<br>')}</small></td>
         </tr>`).join('')}</tbody>
         ${totaux.length ? `<tfoot>${totaux.map((g) => `<tr class="plan-total">
@@ -1240,7 +1254,8 @@ function prechargerPdf() {
   return chargementPdf;
 }
 // Les polices standard du PDF ne connaissent que l'alphabet latin (accents, ½ ¼ ¾ compris)
-const txtPdf = (t) => String(t ?? '').replace(/μ/g, 'µ').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[⅓⅔]/g, (c) => (c === '⅓' ? '1/3' : '2/3'))
+// µ ne s'affiche pas avec la police du PDF : « 50 µg » devient « 50 microg »
+const txtPdf = (t) => String(t ?? '').replace(/[µμ]/g, 'micro').replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/[⅓⅔]/g, (c) => (c === '⅓' ? '1/3' : '2/3'))
   .replace(/[^\n\x20-\x7E -ÿ€–—…•œŒŠšŽžŸ]/g, '');
 
 function fabriquerPdfPlan(id) {
@@ -1297,6 +1312,10 @@ function fabriquerPdfPlan(id) {
       3: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 4: { cellWidth: 16, halign: 'center', fontSize: 12, fontStyle: 'bold' }, 5: { halign: 'left', fontSize: 8.5 } },
     didParseCell: (h) => {
       if (h.section === 'head' && (h.column.index === 0 || h.column.index === 5)) h.cell.styles.halign = 'left';
+      // Une couleur par moment, comme dans l'appli : matin jaune, midi bleu, soir vert, nuit violet
+      const MOMENT_PDF = [null, [[255, 222, 160], [120, 76, 0]], [[196, 232, 249], [22, 92, 128]], [[193, 236, 215], [22, 98, 66]], [[221, 213, 255], [76, 58, 160]]];
+      if (h.section === 'head' && MOMENT_PDF[h.column.index]) { h.cell.styles.fillColor = MOMENT_PDF[h.column.index][0]; h.cell.styles.textColor = MOMENT_PDF[h.column.index][1]; }
+      if (h.section === 'body' && MOMENT_PDF[h.column.index] && ligneDe(h.row.index)) h.cell.styles.textColor = MOMENT_PDF[h.column.index][1];
       if (h.section === 'body' && d.ls.length && !ligneDe(h.row.index)) {
         Object.assign(h.cell.styles, { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold', fontSize: 8.5, halign: 'left' });
         return;
@@ -1438,7 +1457,8 @@ function vueReglages() {
 // Écrans de connexion
 // ---------------------------------------------------------------------
 function ecranAuth(contenu) {
-  app.innerHTML = `<div class="auth">
+  document.body.classList.add('fond-indigo');
+  app.innerHTML = `<div class="auth-decor" aria-hidden="true"><i class="a"></i><i class="b"></i></div><div class="auth">
     <img class="logo" src="/icons/icon-192.png" alt="">
     <h1>Cabinet</h1>
     <p class="sous">${esc(CONFIG.CABINET)}</p>
@@ -1640,7 +1660,7 @@ function formLigne(patientId, l = null) {
         <label>Forme<select name="forme">${FORMES.map((f) => opt(f, f, x.forme)).join('')}</select></label>
       </div>
       <fieldset class="poso-saisie"><legend>Posologie (nombre par prise)</legend>
-        ${MOMENTS.map(([k, t]) => `<label>${t}<select name="${k}">${DOSES.map((d) => opt(d, d ? q(d) : '0', Number(x[k]) || 0)).join('')}</select></label>`).join('')}
+        ${MOMENTS.map(([k, t]) => `<label class="m-${k}">${t}<select name="${k}">${DOSES.map((d) => opt(d, d ? q(d) : '0', Number(x[k]) || 0)).join('')}</select></label>`).join('')}
       </fieldset>
       ${champsFrequence(x)}
       <label>Si besoin<input name="si_besoin" value="${esc(x.si_besoin)}" placeholder="ex. si douleur, 3 par jour maximum"></label>
@@ -1855,7 +1875,7 @@ function carteProposition(x, i) {
       <label>Dosage<input name="p${i}_dosage" value="${esc(x.dosage)}"></label>
     </div>
     <div class="suggestions" data-pour="${i}"></div>
-    <div class="poso-saisie">${MOMENTS.map(([k, t]) => `<label>${t}<select name="p${i}_${k}">${DOSES.map((d) => opt(d, d ? q(d) : '0', Number(x[k]) || 0)).join('')}</select></label>`).join('')}</div>
+    <div class="poso-saisie">${MOMENTS.map(([k, t]) => `<label class="m-${k}">${t}<select name="p${i}_${k}">${DOSES.map((d) => opt(d, d ? q(d) : '0', Number(x[k]) || 0)).join('')}</select></label>`).join('')}</div>
     ${selectFrequenceOcr(x, i)}
     <div class="deux">
       <label>Forme<select name="p${i}_forme">${FORMES.map((f) => opt(f, f, x.forme)).join('')}</select></label>

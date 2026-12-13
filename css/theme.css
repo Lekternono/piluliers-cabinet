@@ -399,3 +399,98 @@ section.carte h3 { margin-top: 14px; }
 .hero-boutons .bouton-scan b { font-size: 14.5px; }
 .hero-boutons .bouton-scan small { font-size: 12px; }
 .choix-demande { margin-bottom: 8px; } .choix-demande .filtre { flex: 1; }
+
+/* ═════ Une couleur par moment : matin jaune, midi bleu, soir vert d'eau, nuit violet ═════
+   Même code que l'écran d'ouverture ; repère la bonne rangée du pilulier sans lire l'étiquette. */
+:root {
+  --matin-fond: #FFEBC2; --matin: #8A5800;
+  --midi-fond: #D6EEFA; --midi: #1C6A90;
+  --soir-fond: #D2F2E3; --soir: #1C6E4C;
+  --coucher-fond: #E6E0FF; --coucher: #5543B0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --matin-fond: rgba(255, 200, 110, .2); --matin: #FFD08A;
+    --midi-fond: rgba(127, 208, 245, .18); --midi: #9EDCF7;
+    --soir-fond: rgba(140, 225, 186, .17); --soir: #9FE3C4;
+    --coucher-fond: rgba(190, 175, 255, .2); --coucher: #C9BCFF;
+  }
+}
+.m-matin { --m-fond: var(--matin-fond); --m: var(--matin); }
+.m-midi { --m-fond: var(--midi-fond); --m: var(--midi); }
+.m-soir { --m-fond: var(--soir-fond); --m: var(--soir); }
+.m-coucher { --m-fond: var(--coucher-fond); --m: var(--coucher); }
+
+/* Pilulier */
+.grille tr[class^="m-"] > th { color: var(--m); font-weight: 700; }
+.grille tr[class^="m-"] td:not(.vide) { background: var(--m-fond); color: var(--m); }
+.grille tr[class^="m-"] td.vide { background: transparent; border: 1px dashed var(--trait); }
+/* Posologie des fiches */
+.poso div[class*="m-"]:not(.zero) { background: var(--m-fond); }
+.poso div[class*="m-"]:not(.zero) b, .poso div[class*="m-"]:not(.zero) span { color: var(--m); }
+.poso div[class*="m-"].zero span { color: var(--m); opacity: .7; }
+/* Détail par moment */
+.moment[class*="m-"] h2 { color: var(--m); display: flex; align-items: center; gap: 8px; }
+.pastille-moment { width: 12px; height: 12px; border-radius: 50%; background: var(--m); flex: none; box-shadow: 0 0 0 4px var(--m-fond); }
+.moment[class*="m-"] .rang .qte { color: var(--m); background: var(--m-fond); border-radius: 10px; padding: 3px 0; }
+/* Saisie de la posologie */
+.poso-saisie label[class^="m-"] { color: var(--m); font-weight: 700; }
+.poso-saisie label[class^="m-"] select { border-top: 3px solid var(--m); background-color: var(--m-fond); }
+/* Plan de prise (fond blanc, couleurs claires aussi en mode sombre) */
+.plan th[class^="m-"] { background: var(--m-fond); color: var(--m); }
+.plan td.c[class*="m-"] { color: var(--m); font-weight: 700; }
+.plan .m-matin { --m-fond: #FFEBC2; --m: #8A5800; } .plan .m-midi { --m-fond: #D6EEFA; --m: #1C6A90; }
+.plan .m-soir { --m-fond: #D2F2E3; --m: #1C6E4C; } .plan .m-coucher { --m-fond: #E6E0FF; --m: #5543B0; }
+@media print { .grille td, .plan th, .poso div { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+/* ═════ Liste des patients ═════ */
+.ligne-patient { display: flex; align-items: center; gap: 12px; }
+.ligne-patient > div { flex: 1; min-width: 0; }
+.ligne-patient strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ligne-patient small { display: block; font-size: 12.5px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ligne-patient .badge { flex: none; }
+.avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 14px; font-weight: 800; letter-spacing: .02em; color: #fff;
+  background: linear-gradient(145deg, hsl(var(--teinte) 58% 62%), hsl(calc(var(--teinte) + 25) 52% 44%));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 4px 10px -4px hsl(var(--teinte) 50% 30% / .6);
+}
+.stock.rouge { color: var(--rouge); font-weight: 600; }
+.stock.orange { color: var(--orange); font-weight: 600; }
+
+/* ═════ Fiche patient ═════ */
+.bandeau-allergie {
+  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 10px 0 6px; padding: 10px 12px; border-radius: 12px;
+  background: var(--rouge-clair); color: var(--rouge); border: .5px solid color-mix(in srgb, var(--rouge) 30%, transparent); font-weight: 600;
+}
+.bandeau-allergie b { text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
+.bloc-stock { margin: 8px 0; padding: 10px 12px; border-radius: 14px; background: var(--fond); border: .5px solid var(--bord); box-shadow: var(--reflet); }
+.stock-tete { display: flex; align-items: center; gap: 8px; }
+.stock-tete i { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--vert); }
+.bloc-stock.orange .stock-tete i { background: var(--orange); } .bloc-stock.rouge .stock-tete i { background: var(--rouge); }
+.stock-tete span { color: var(--doux); font-size: 14px; }
+.stock-tete b { font-weight: 700; }
+.bloc-stock.orange .stock-tete b { color: var(--orange); } .bloc-stock.rouge .stock-tete b { color: var(--rouge); } .bloc-stock.vert .stock-tete b { color: var(--vert); }
+.bloc-stock > small { display: block; margin: 2px 0 0 18px; }
+.bloc-stock .note-partagee { margin: 8px 0 0; }
+.stock-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.stock-actions .btn.petit { padding: 8px 6px; font-size: 13.5px; }
+
+/* ═════ Connexion : même décor que l'écran d'ouverture ═════ */
+body.fond-indigo { background: #1C1F4E; }
+body.fond-indigo::before { background: radial-gradient(120% 80% at 50% 0%, #4A52B5 0%, #2B3070 45%, #161941 100%); }
+@media (prefers-color-scheme: dark) { body.fond-indigo::before { background: radial-gradient(120% 80% at 50% 0%, #2E3480 0%, #151838 50%, #07090F 100%); } }
+.auth-decor { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.auth-decor i { position: absolute; border-radius: 50%; filter: blur(60px); }
+.auth-decor .a { width: 70vmax; height: 70vmax; left: -30vmax; top: -25vmax; background: #6E78E6; opacity: .5; animation: ou-flotte 6s ease-in-out infinite alternate; }
+.auth-decor .b { width: 60vmax; height: 60vmax; right: -28vmax; bottom: -22vmax; background: #3FA7D6; opacity: .3; animation: ou-flotte 7s ease-in-out -2s infinite alternate-reverse; }
+@keyframes ou-flotte { to { transform: translate(8vmax, 6vmax) scale(1.1); } }
+.fond-indigo .auth { color: #fff; }
+.fond-indigo .auth .logo { width: 84px; height: 84px; border-radius: 22px; box-shadow: 0 18px 36px -12px rgba(0, 0, 0, .55), 0 0 0 .5px rgba(255, 255, 255, .25); }
+.fond-indigo .auth h1 { color: #fff; font-size: 36px; font-weight: 800; letter-spacing: -.035em; }
+.fond-indigo .auth > .sous { color: rgba(255, 255, 255, .72); letter-spacing: .14em; text-transform: uppercase; font-size: 12.5px; font-weight: 600; }
+.fond-indigo .auth .carte { color: var(--texte); box-shadow: 0 24px 50px -20px rgba(0, 0, 0, .55), var(--reflet); }
+.fond-indigo .auth > .separateur { color: rgba(255, 255, 255, .7); }
+.fond-indigo .auth > .separateur::before, .fond-indigo .auth > .separateur::after { background: rgba(255, 255, 255, .22); }
+.fond-indigo .auth > .btn { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .3); color: #fff; box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .2); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.fond-indigo .auth > .bandeau { color: var(--texte); }
