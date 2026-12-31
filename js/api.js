@@ -168,6 +168,18 @@ export function createApi(url, key) {
       if (idsFinis.length) ok(await sb.from('pansements').update({ transmise_le: quand, transmise_par: userId }).in('id', idsFinis));
       return ok(await sb.from('pansements').select('*').in('id', ids));
     },
+    // Codes des boîtes à clés, portails et matériel (hors journal et hors ZIP, volontairement)
+    async codes() {
+      return ok(await sb.from('codes_acces').select('*').order('libelle'));
+    },
+    async saveCode(c) {
+      const { id, ...champs } = c;
+      if (id) return ok(await sb.from('codes_acces').update(champs).eq('id', id).select().single());
+      return ok(await sb.from('codes_acces').insert(champs).select().single());
+    },
+    async deleteCode(id) {
+      ok(await sb.from('codes_acces').delete().eq('id', id));
+    },
     async deleteAbsence(id) {
       ok(await sb.from('absences').delete().eq('id', id));
     },
@@ -178,7 +190,7 @@ export function createApi(url, key) {
     // Changements faits par les collègues, en direct (filtrés par les règles d'accès)
     ecouter(cb) {
       const canal = sb.channel('cabinet-' + Math.random().toString(36).slice(2));
-      for (const table of ['patients', 'lignes', 'ordonnances', 'pharmacies', 'membres', 'delivrances', 'courriers', 'patients_tournee', 'absences', 'pansements']) {
+      for (const table of ['patients', 'lignes', 'ordonnances', 'pharmacies', 'membres', 'delivrances', 'courriers', 'patients_tournee', 'absences', 'pansements', 'codes_acces']) {
         canal.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => cb(p));
       }
       canal.subscribe();

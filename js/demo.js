@@ -116,6 +116,14 @@ export function createDemoApi() {
       db.pansements.forEach((p) => { if (ids.includes(p.id)) p.envoyee_le = quand; if (idsFinis.includes(p.id)) { p.transmise_le = quand; p.transmise_par = MOI; } });
       return clone(db.pansements.filter((p) => ids.includes(p.id)));
     },
+    async codes() { return clone(db.codes); },
+    async saveCode(c) {
+      const i = c.id ? db.codes.findIndex((x) => x.id === c.id) : -1;
+      if (i >= 0) { db.codes[i] = { ...db.codes[i], ...c, updated_by: MOI, updated_at: new Date().toISOString() }; return clone(db.codes[i]); }
+      const n = { ...c, id: uid(), updated_by: MOI, updated_at: new Date().toISOString() };
+      db.codes.push(n); return clone(n);
+    },
+    async deleteCode(id) { db.codes = db.codes.filter((x) => x.id !== id); },
     async deleteAbsence(id) { db.absences = db.absences.filter((x) => x.id !== id); },
     async deleteDelivrance(id) { db.delivrances = db.delivrances.filter((x) => x.id !== id); },
     async pharmacies() { return clone(db.pharmacies); },
@@ -314,7 +322,14 @@ function seed() {
     { id: uid(), tournee_id: tournee[tournee.length - 1].id, soin: 'Ulcère jambe gauche, AMI4, 1 jour sur 2', debut: jour(-20), fin: null },
     { id: uid(), tournee_id: tournee[0].id, soin: 'Plaie post-opératoire genou, AMI2', debut: jour(-15), fin: jour(-2) }
   ];
-  return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, tournee, absences, pansements, photos: {} };
+  // Codes d'accès fictifs
+  const codes = [
+    { id: uid(), libelle: `${p1.nom.toUpperCase()} ${p1.prenom}`, type: 'boite', code: '1234', patient_ids: [p1.id], updated_by: JULIE, updated_at: ilYa(400) },
+    { id: uid(), libelle: 'DURAND Paulette', type: 'boite', code: '4321', patient_ids: [], updated_by: MOI, updated_at: ilYa(300) },
+    { id: uid(), libelle: 'Portail résidence des Lilas', type: 'portail', code: '12A34', patient_ids: [], updated_by: MARC, updated_at: ilYa(200) },
+    { id: uid(), libelle: 'Mallette de prêt', type: 'materiel', code: '000', patient_ids: [], updated_by: MOI, updated_at: ilYa(100) }
+  ];
+  return { membres, pharmacies, patients, ordonnances, lignes, journal, delivrances, tournee, absences, pansements, codes, photos: {} };
 }
 
 // Petit extrait fictif de la base officielle, pour le mode démo

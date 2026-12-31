@@ -108,6 +108,7 @@ const ICON = {
   ordo: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
   courrier: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>',
   absence: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M9.5 13l5 5M14.5 13l-5 5"/></svg>',
+  cle: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4.5"/><path d="m11.3 12.2 8.2-8.2M16 7.5l3 3M13.2 10.3l2 2"/></svg>',
   pilule: '<svg viewBox="0 0 24 24"><g transform="rotate(-35 12 12)"><path d="M12 8h5.5a4 4 0 0 1 0 8H12z" fill="currentColor" stroke="none"/><rect x="2.5" y="8" width="19" height="8" rx="4"/><path d="M12 8v8"/></g></svg>'
 };
 
@@ -118,7 +119,7 @@ let api = null;
 const S = {
   configure: !!(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_KEY),
   user: null, moi: null, membres: new Map(),
-  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [], pansements: [],
+  patients: [], lignes: [], ordonnances: [], pharmacies: [], courriers: [], tournee: [], absences: [], pansements: [], codes: [],
   fiche: null, prep: {}, photos: new Map(), pagesForm: null, visio: null,
   sauvegarde: { quand: null, par: null }, nas: { dernier: null, dernierOk: null }, molecules: new Map(), cisDeduit: new Map(), majEnAttente: false, arretEcoute: null, masqueDepuis: 0, horsLigne: null, suggestions: [], ocr: null, ouverts: new Set(),
   filtre: 'actifs', recherche: '', authMode: 'connexion', authMessage: '',
@@ -177,7 +178,7 @@ function sauverCopie() {
   try {
     localStorage.setItem(CLE_COPIE, JSON.stringify({
       quand: Date.now(), user: S.user, moi: S.moi, membres: [...S.membres.entries()],
-      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers, tournee: S.tournee, absences: S.absences, pansements: S.pansements,
+      patients: S.patients, lignes: S.lignes, ordonnances: S.ordonnances, pharmacies: S.pharmacies, delivrances: S.delivrances, courriers: S.courriers, tournee: S.tournee, absences: S.absences, pansements: S.pansements, codes: S.codes,
       molecules: [...S.molecules.entries()], cisDeduit: [...S.cisDeduit.entries()]
     }));
   } catch { /* mémoire du téléphone pleine : on garde la copie précédente */ }
@@ -187,7 +188,7 @@ function lireCopie() {
 }
 function appliquerCopie(c) {
   S.membres = new Map(c.membres || []);
-  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [], tournee: c.tournee || [], absences: c.absences || [], pansements: c.pansements || [] });
+  Object.assign(S, { patients: c.patients || [], lignes: c.lignes || [], ordonnances: c.ordonnances || [], pharmacies: c.pharmacies || [], delivrances: c.delivrances || [], courriers: c.courriers || [], tournee: c.tournee || [], absences: c.absences || [], pansements: c.pansements || [], codes: c.codes || [] });
   S.molecules = new Map(c.molecules || []); S.cisDeduit = new Map(c.cisDeduit || []);
   S.horsLigne = c.quand;
 }
@@ -229,7 +230,7 @@ async function prechargerScans() {
 }
 
 function reinitialiser() {
-  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], pansements: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null, pret: false });
+  Object.assign(S, { user: null, moi: null, patients: [], lignes: [], ordonnances: [], tournee: [], absences: [], pansements: [], codes: [], fiche: null, prep: {}, ocr: null, verrouille: false, horsLigne: null, pret: false });
   S.membres = new Map(); S.photos = new Map();
 }
 
@@ -251,12 +252,12 @@ async function connecte(user) {
 
 async function charger({ silencieux = false } = {}) {
   try {
-    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences, pansements] = await Promise.all([
+    const [membres, patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences, pansements, codes] = await Promise.all([
       api.membres(), api.patients(), api.lignes(), api.ordonnances(), api.pharmacies(), api.delivrances().catch(() => []), api.courriers().catch(() => []),
-      api.tournee().catch(() => []), api.absences().catch(() => []), api.pansements().catch(() => [])
+      api.tournee().catch(() => []), api.absences().catch(() => []), api.pansements().catch(() => []), api.codes().catch(() => S.codes || [])
     ]);
     S.membres = new Map(membres.map((m) => [m.user_id, m.nom]));
-    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences, pansements });
+    Object.assign(S, { patients, lignes, ordonnances, pharmacies, delivrances, courriers, tournee, absences, pansements, codes });
     S.chargeLe = Date.now();
     S.horsLigne = null;
     api.etatSauvegarde().then((x) => { S.sauvegarde = x || S.sauvegarde; }).catch(() => {});
@@ -345,6 +346,7 @@ function render(opts = {}) {
   else if (page === 'reglages') v = vueReglages();
   else if (page === 'tableau') v = vueTableau(id);
   else if (page === 'absences') v = vueAbsences();
+  else if (page === 'codes') v = vueCodes();
   else v = vueAccueil();
   document.body.classList.remove('fond-indigo');
   app.innerHTML = shell(v);
@@ -652,6 +654,8 @@ function vueAccueil() {
     : sauvegardeEnRetard() && S.patients.length
       ? `<a class="bandeau orange rappel-sauvegarde" href="#/reglages">${texteSauvegarde()} · <b>Sauvegarder</b></a>` : '';
 
+  html += `<a class="tdb-ligne acces-codes" href="#/codes">${ICON.cle}<span>Codes des boîtes à clés</span><span class="chevron">›</span></a>`;
+
   // Rubriques vides : une seule ligne « ✓ », pour garder la page courte
   const vide = (titre, texte) => `<div class="tdb-ok">✓ <b>${titre}</b> · ${texte}</div>`;
   const tuile = (rub, titre, n, alerte, corps, pied = '') => `<section class="carte tdb ${alerte ? 'alerte' : ''}">
@@ -881,6 +885,7 @@ function vueFiche(id) {
       </div>` : `<div class="info-ligne"><span>Médicaments</span><b><button class="lien petit" data-action="recuperation" data-patient="${p.id}">Noter un retrait à la pharmacie</button></b></div>`; })()}
       ${p.statut !== 'actif' && p.statut_depuis ? info('Statut', `${STATUTS[p.statut]} depuis le ${fmt(p.statut_depuis)}`, 'rouge') : ''}
       ${info('Consignes', p.consignes, 'orange')}
+      ${blocCodesPatient(p)}
       ${info('Médecin', p.medecin)}
       ${pharmacieById(p.pharmacie_id) ? (() => { const ph = pharmacieById(p.pharmacie_id); return `<div class="info-ligne"><span>Pharmacie</span><b>${esc(ph.nom)}${ph.telephone ? ` · <a href="tel:${esc(ph.telephone.replace(/\s/g, ''))}">${esc(ph.telephone)}</a>` : ''}${ph.email ? '' : ' · <span class="txt-orange">e-mail à renseigner</span>'}</b></div>`; })() : info('Pharmacie', p.pharmacie)}
       <div class="actions-patient">
@@ -1540,6 +1545,83 @@ async function tenterDeverrouillage(auto = false) {
     etatVerrou(false);
     if (!auto) toast('Face ID non reconnu ou annulé', 'err');
   } finally { S.deverrouEnCours = false; }
+}
+
+// ---------------------------------------------------------------------
+// Codes d'accès : boîtes à clés, portails, matériel. Masqués, un toucher les montre 20 secondes.
+// Jamais d'adresse à côté du code ; ni dans l'historique, ni dans le fichier ZIP.
+// ---------------------------------------------------------------------
+const TYPES_CODE = { boite: 'Boîtes à clés', portail: 'Portails et immeubles', materiel: 'Matériel' };
+const TYPE_CODE_UN = { boite: 'Boîte à clés', portail: 'Portail', materiel: 'Matériel' };
+let codeVu = null, minuteurCode;
+const texteCodeAcces = (c) => (codeVu === c.id ? c.code : '••••');
+const puceCode = (c) => `<span class="code-acces ${codeVu === c.id ? 'vu' : ''}" data-code="${c.id}">${esc(texteCodeAcces(c))}</span>`;
+const codesDe = (pid) => (S.codes || []).filter((c) => (c.patient_ids || []).includes(pid));
+function montrerCode(id) {
+  clearTimeout(minuteurCode);
+  codeVu = codeVu === id ? null : id;
+  if (codeVu) minuteurCode = setTimeout(() => { codeVu = null; peindreCodes(); }, 20000);
+  peindreCodes();
+}
+function peindreCodes() {
+  $$('[data-code]').forEach((el) => {
+    const c = (S.codes || []).find((x) => x.id === el.dataset.code);
+    if (!c) return;
+    el.textContent = texteCodeAcces(c);
+    el.classList.toggle('vu', codeVu === c.id);
+  });
+}
+// Patient arrêté, supprimé ou retiré de la tournée : le code n'a plus de raison d'être gardé
+function codeInutile(c) {
+  const ids = c.patient_ids || [];
+  if (ids.length) return ids.every((id) => { const p = patientById(id); return !p || p.statut === 'arrete'; });
+  const cle = normaliser(c.libelle);
+  return c.type === 'boite' && (S.tournee || []).some((t) => !t.actif && normaliser(nomTournee(t)) === cle);
+}
+function listeCodesHtml() {
+  const r = normaliser(S.rechercheCodes || '').trim();
+  const cs = (S.codes || []).filter((c) => !r || normaliser(c.libelle).includes(r));
+  if (!cs.length) return `<section class="carte"><p class="vide">${S.codes?.length ? 'Aucun code à ce nom.' : 'Aucun code. Touche ＋ pour ajouter le premier.'}</p></section>`;
+  return Object.entries(TYPES_CODE).map(([k, titre]) => {
+    const l = cs.filter((c) => c.type === k).sort((a, b) => a.libelle.localeCompare(b.libelle, 'fr'));
+    return l.length ? `<section class="carte liste"><h2>${titre}</h2>${l.map((c) => `<div class="ligne-code">
+      <button class="ligne-liste bouton-liste" data-action="voir-code" data-id="${c.id}"><div><strong>${esc(c.libelle)}</strong>${codeInutile(c) ? '<div class="sous txt-orange">Plus suivi : code à supprimer ?</div>' : ''}</div>${puceCode(c)}</button>
+      <button class="lien petit" data-action="editer-code" data-id="${c.id}" aria-label="Modifier le code de ${esc(c.libelle)}">Modifier</button></div>`).join('')}</section>` : '';
+  }).join('');
+}
+function vueCodes() {
+  return {
+    titre: 'Codes d\'accès', retour: '#/accueil', onglet: 'accueil',
+    actions: '<button class="btn-icone plus" data-action="nouveau-code" aria-label="Nouveau code">＋</button>',
+    corps: `
+      ${!api.demo && !verrouActif() ? '<a class="bandeau orange rappel-sauvegarde" href="#/reglages">Le verrou Face ID est désactivé sur ce téléphone : ces codes sont lisibles par qui le tient en main. <b>L\'activer</b></a>' : ''}
+      <input class="recherche" id="recherche-codes" type="search" placeholder="Rechercher un nom" value="${esc(S.rechercheCodes || '')}" autocomplete="off">
+      <p class="aide">Touche un nom : le code s'affiche 20 secondes.</p>
+      <div id="liste-codes">${listeCodesHtml()}</div>`
+  };
+}
+function blocCodesPatient(p) {
+  const cs = codesDe(p.id);
+  if (cs.length) return cs.map((c) => `<div class="info-ligne"><span>${TYPE_CODE_UN[c.type]}</span><b><button class="bouton-code" data-action="voir-code" data-id="${c.id}" aria-label="Afficher le code">${puceCode(c)}</button></b></div>`).join('');
+  return p.statut === 'arrete' ? '' : `<div class="info-ligne"><span>Boîte à clés</span><b><button class="lien petit" data-action="nouveau-code" data-patient="${p.id}">Ajouter le code</button></b></div>`;
+}
+function formCode(c = {}) {
+  const lies = c.patient_ids || [];
+  const noms = [...S.patients.filter((p) => p.statut !== 'arrete').map(nomPatient), ...(S.tournee || []).filter((t) => t.actif).map(nomTournee)];
+  ouvrirSheet(c.id ? 'Modifier le code' : 'Nouveau code', `
+    <form data-form="code-acces" data-id="${c.id || ''}" autocomplete="off">
+      <label>Nom *<input name="libelle" required maxlength="80" value="${esc(c.libelle)}" list="dl-codes" placeholder="patient, portail, matériel…"></label>
+      ${datalist('dl-codes', noms)}
+      <div class="deux">
+        <label>Code *<input name="code" required maxlength="30" value="${esc(c.code)}" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
+        <label>Type<select name="type">${Object.entries(TYPE_CODE_UN).map(([k, t]) => opt(k, t, c.type || 'boite')).join('')}</select></label>
+      </div>
+      <label>Afficher aussi sur la fiche de<select name="patient_ids" multiple size="4">${S.patients.filter((p) => p.statut !== 'arrete' || lies.includes(p.id)).map((p) => `<option value="${p.id}" ${lies.includes(p.id) ? 'selected' : ''}>${esc(nomPatient(p))}</option>`).join('')}</select></label>
+      <p class="aide">Facultatif, plusieurs choix possibles. N'écris jamais l'adresse ici : nom, code et adresse réunis suffisent pour entrer chez quelqu'un.</p>
+      ${c.id && c.updated_at ? `<p class="sous">Dernière modification le ${fmt(localDate(c.updated_at))}${c.updated_by ? ` par ${esc(quiEst(c.updated_by))}` : ''}</p>` : ''}
+      <button class="btn primaire large" type="submit">Enregistrer</button>
+      ${c.id ? `<button class="btn danger large" type="button" data-action="supprimer-code" data-id="${c.id}">Supprimer ce code</button>` : ''}
+    </form>`);
 }
 
 // =====================================================================
@@ -2576,7 +2658,8 @@ async function construireSauvegarde(progres) {
     'ordonnances.csv : la liste des ordonnances et leurs fichiers.',
     'scans/ : les ordonnances scannées, rangées par patient.',
     'courriers/ : les courriers de sortie scannés, rangés par patient.',
-    'donnees.json : la copie intégrale (fiches, traitements, ordonnances, pharmacies, historique) pour restaurer l\'appli.', ''
+    'donnees.json : la copie intégrale (fiches, traitements, ordonnances, pharmacies, historique) pour restaurer l\'appli.', '',
+    'Les codes des boîtes à clés ne sont volontairement pas dans ce fichier (non chiffré) : ils sont dans la sauvegarde de nuit du NAS.', ''
   ].join('\r\n') });
   fichiers.push({ nom: 'donnees.json', contenu: JSON.stringify(d, null, 1) });
   const nomP = (id) => { const p = pat.get(id); return p ? `${p.nom.toUpperCase()} ${p.prenom || ''}`.trim() : 'Patient supprimé'; };
@@ -3066,6 +3149,16 @@ const ACTIONS = {
     S.absences = S.absences.map((a) => (a.id === r.id ? r : a));
     toast('Remise dans la liste en cours'); S.garderScroll = true; render();
   },
+  'voir-code': (d) => montrerCode(d.id),
+  'nouveau-code': (d) => { const p = d.patient && patientById(d.patient); formCode(p ? { libelle: nomPatient(p), patient_ids: [p.id] } : {}); },
+  'editer-code': (d) => { const c = S.codes.find((x) => x.id === d.id); if (c) formCode(c); },
+  'supprimer-code': async (d) => {
+    const c = S.codes.find((x) => x.id === d.id);
+    if (!c || !confirm(`Supprimer le code « ${c.libelle} » pour tout le cabinet ?`)) return;
+    await api.deleteCode(c.id);
+    S.codes = S.codes.filter((x) => x.id !== c.id);
+    sauverCopie(); toast('Code supprimé'); S.garderScroll = true; render();
+  },
   'liste-tournee': () => formListeTournee(),
   'editer-tournee': (d) => { const t = tourneeById(d.id); if (t) formTournee(t); },
   'ajouter-tournee-patient': async (d) => {
@@ -3277,7 +3370,7 @@ const ACTIONS = {
 };
 
 // Actions possibles sans réseau (consultation)
-const LECTURE_SEULE = new Set(['defiler', 'fermer-sheet', 'rafraichir', 'filtre', 'details-ligne', 'voir-ordonnance', 'fermer-visio', 'visio-choix',
+const LECTURE_SEULE = new Set(['voir-code', 'defiler', 'fermer-sheet', 'rafraichir', 'filtre', 'details-ligne', 'voir-ordonnance', 'fermer-visio', 'visio-choix',
   'visio-agrandir', 'voir-photo', 'voir-courrier', 'visio-choix-courrier', 'imprimer', 'pdf-plan', 'partager-pdf-pret', 'deverrouiller', 'deconnexion']);
 document.addEventListener('click', async (e) => {
   const lien = e.target.closest('a[href]');
@@ -3366,6 +3459,19 @@ const FORMS = {
     S.pansements = [...(S.pansements || []).filter((x) => x.id !== r.id), r];
     toast(corrige ? 'Pansement corrigé : remis dans la liste en cours' : f.dataset.id ? 'Pansement modifié' : 'Pansement enregistré');
     S.garderScroll = true; render();
+  },
+  async 'code-acces'(f) {
+    const c = { id: f.dataset.id || undefined, libelle: val(f, 'libelle'), code: val(f, 'code'), type: val(f, 'type'), patient_ids: [...f.elements.patient_ids.selectedOptions].map((o) => o.value) };
+    if (!c.libelle || !c.code) throw new Error('Indique un nom et un code');
+    if (!c.id) {
+      const double = S.codes.find((x) => x.type === c.type && normaliser(x.libelle) === normaliser(c.libelle));
+      if (double) throw new Error(`${double.libelle} a déjà un code : modifie-le plutôt`);
+      // Nom choisi dans la liste : le code apparaît aussi sur sa fiche
+      if (!c.patient_ids.length) c.patient_ids = S.patients.filter((p) => p.statut !== 'arrete' && normaliser(nomPatient(p)) === normaliser(c.libelle)).map((p) => p.id);
+    }
+    const r = await api.saveCode(c);
+    S.codes = [...S.codes.filter((x) => x.id !== r.id), r];
+    sauverCopie(); toast('Code enregistré'); S.garderScroll = true; render();
   },
   async tournee(f) {
     const t = { id: f.dataset.id || undefined, nom: val(f, 'nom').toUpperCase(), prenom: val(f, 'prenom') || '' };
@@ -3608,6 +3714,7 @@ document.addEventListener('input', (e) => {
   if (e.target.form?.dataset.form === 'recuperation') majFinPrevue();
   if (e.target.form?.dataset.form === 'absence') majResumeAbsence(e.target.form);
   if (e.target.form?.dataset.form === 'choix-envoi' && e.target.name === 'patient_id') majChoixEnvoi(e.target.form);
+  if (e.target.id === 'recherche-codes') { S.rechercheCodes = e.target.value; $('#liste-codes').innerHTML = listeCodesHtml(); }
   if (e.target.id === 'recherche') { S.recherche = e.target.value; $('#liste-patients').innerHTML = listePatientsHtml(); }
   if (e.target.id === 'saisie-med') {
     const f = e.target.form;

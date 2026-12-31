@@ -438,3 +438,19 @@ create table if not exists public.courriers (
 
 -- Migration absences_motif_deces : motif 'deces' (sans retour, contrainte absences_deces_sans_retour) ;
 -- sort de la liste en cours au premier envoi, comme un patient rentré, et clôt l'absence sans retour du même patient.
+
+-- ---------------------------------------------------------------------
+-- Migration codes_acces (31/12/2026) : codes des boîtes à clés, portails et matériel.
+-- Volontairement SANS trigger journaliser() (le code apparaîtrait en clair dans l'historique) et hors export ZIP.
+-- Ne jamais ajouter d'adresse ici, ni de code réel dans ce dépôt.
+-- ---------------------------------------------------------------------
+create table if not exists public.codes_acces (
+  id uuid primary key default gen_random_uuid(),
+  libelle text not null check (length(trim(libelle)) between 1 and 80),
+  type text not null default 'boite' check (type in ('boite','portail','materiel')),
+  code text not null check (length(trim(code)) between 1 and 30),
+  patient_ids uuid[] not null default '{}',
+  created_at timestamptz not null default now(), created_by uuid default auth.uid(),
+  updated_at timestamptz not null default now(), updated_by uuid default auth.uid()
+);
+-- RLS membres (codes_acces_membres), temps réel ; patients_maj() tient updated_at / updated_by.

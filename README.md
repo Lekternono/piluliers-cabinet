@@ -15,6 +15,8 @@ des changements de traitement et journal de toutes les modifications.
 - Absences (hospitalisation, vacances, consultation) au passage près : remplace la feuille mensuelle de la secrétaire,
   avec la liste des passages à ne pas facturer et un PDF du mois à lui envoyer. Décès signalés au même endroit
   (motif « Décès », sans retour) : retrait du menu, fiche pilulier arrêtée, pansements terminés, absence en cours close.
+- Codes d'accès (boîtes à clés, portails, matériel) : masqués, affichés 20 secondes au toucher, consultables hors ligne.
+  Hors historique et hors fichier ZIP ; jamais d'adresse à côté, et aucun code réel dans ce dépôt.
 - Base publique des médicaments (ANSM) importée dans Supabase : recherche, génériques, lien vers la fiche officielle.
 - Lecture d'ordonnance (photo ou PDF) dans le navigateur : Tesseract pour les images, pdf.js pour les PDF,
   puis repérage des médicaments dans la base officielle. Aucune donnée n'est envoyée à un service de lecture extérieur.
