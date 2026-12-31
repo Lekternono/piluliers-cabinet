@@ -496,12 +496,10 @@ body.fond-indigo::before { background: radial-gradient(120% 80% at 50% 0%, #4A52
 .fond-indigo .auth > .bandeau { color: var(--texte); }
 
 /* ─── Codes d'accès (boîtes à clés, portails, matériel) ─── */
-.acces-codes svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .ligne-code { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--trait); }
 .ligne-code:last-child { border-bottom: 0; }
 .ligne-code .ligne-liste { flex: 1; min-width: 0; border-bottom: 0; }
 .ligne-code .lien { flex: none; padding: 12px 0 12px 6px; }
 .code-acces { flex: none; font-variant-numeric: tabular-nums; font-size: 17px; letter-spacing: 2px; color: var(--doux); padding: 4px 10px; border-radius: 10px; background: var(--accent-clair); }
 .code-acces.vu { color: var(--accent); font-size: 24px; font-weight: 700; letter-spacing: 3px; }
-.bouton-code { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
 #liste-codes h2 { margin: 12px 0 2px; }

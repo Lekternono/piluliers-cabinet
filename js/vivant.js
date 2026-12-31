@@ -129,7 +129,7 @@ export function quitterVerrou() {
 // ---------------------------------------------------------------------
 let routePrecedente = null;
 let ongletPrecedent = null;
-const ongletDe = (page) => ({ tableau: 'accueil', codes: 'accueil', patient: 'patients' }[page] || page);
+const ongletDe = (page) => ({ tableau: 'accueil', patient: 'patients' }[page] || page);
 
 export function animerVue(r) {
   const cle = r.join('/');

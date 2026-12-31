@@ -418,8 +418,9 @@ function shell({ titre, retour, corps, actions = '', nav = true, onglet = '', cl
   <main class="${classe}">${corps}</main>
   ${nav ? `
   <nav class="tabbar">
-    <a href="#/accueil" class="${onglet === 'accueil' ? 'actif' : ''}">${ICON.tableau}${nbUrgences() ? `<i class="pastille-onglet">${nbUrgences()}</i>` : ''}<span>Tableau de bord</span></a>
+    <a href="#/accueil" class="${onglet === 'accueil' ? 'actif' : ''}">${ICON.tableau}${nbUrgences() ? `<i class="pastille-onglet">${nbUrgences()}</i>` : ''}<span>Accueil</span></a>
     <a href="#/patients" class="${onglet === 'patients' ? 'actif' : ''}">${ICON.patients}<span>Patients</span></a>
+    <a href="#/codes" class="${onglet === 'codes' ? 'actif' : ''}">${ICON.cle}<span>Codes</span></a>
     <a href="#/absences" class="${onglet === 'absences' ? 'actif' : ''}">${ICON.absence}<span>Secrétaire</span></a>
     <a href="#/reglages" class="${onglet === 'reglages' ? 'actif' : ''}">${ICON.reglages}<span>Réglages</span></a>
   </nav>` : ''}`;
@@ -654,8 +655,6 @@ function vueAccueil() {
     : sauvegardeEnRetard() && S.patients.length
       ? `<a class="bandeau orange rappel-sauvegarde" href="#/reglages">${texteSauvegarde()} · <b>Sauvegarder</b></a>` : '';
 
-  html += `<a class="tdb-ligne acces-codes" href="#/codes">${ICON.cle}<span>Codes des boîtes à clés</span><span class="chevron">›</span></a>`;
-
   // Rubriques vides : une seule ligne « ✓ », pour garder la page courte
   const vide = (titre, texte) => `<div class="tdb-ok">✓ <b>${titre}</b> · ${texte}</div>`;
   const tuile = (rub, titre, n, alerte, corps, pied = '') => `<section class="carte tdb ${alerte ? 'alerte' : ''}">
@@ -885,7 +884,6 @@ function vueFiche(id) {
       </div>` : `<div class="info-ligne"><span>Médicaments</span><b><button class="lien petit" data-action="recuperation" data-patient="${p.id}">Noter un retrait à la pharmacie</button></b></div>`; })()}
       ${p.statut !== 'actif' && p.statut_depuis ? info('Statut', `${STATUTS[p.statut]} depuis le ${fmt(p.statut_depuis)}`, 'rouge') : ''}
       ${info('Consignes', p.consignes, 'orange')}
-      ${blocCodesPatient(p)}
       ${info('Médecin', p.medecin)}
       ${pharmacieById(p.pharmacie_id) ? (() => { const ph = pharmacieById(p.pharmacie_id); return `<div class="info-ligne"><span>Pharmacie</span><b>${esc(ph.nom)}${ph.telephone ? ` · <a href="tel:${esc(ph.telephone.replace(/\s/g, ''))}">${esc(ph.telephone)}</a>` : ''}${ph.email ? '' : ' · <span class="txt-orange">e-mail à renseigner</span>'}</b></div>`; })() : info('Pharmacie', p.pharmacie)}
       <div class="actions-patient">
@@ -1552,11 +1550,12 @@ async function tenterDeverrouillage(auto = false) {
 // Jamais d'adresse à côté du code ; ni dans l'historique, ni dans le fichier ZIP.
 // ---------------------------------------------------------------------
 const TYPES_CODE = { boite: 'Boîtes à clés', portail: 'Portails et immeubles', materiel: 'Matériel' };
+// Lien discret vers la fiche du même nom : sert seulement à signaler un code devenu inutile
+const fichesDuNom = (nom) => S.patients.filter((p) => p.statut !== 'arrete' && normaliser(nomPatient(p)) === normaliser(nom)).map((p) => p.id);
 const TYPE_CODE_UN = { boite: 'Boîte à clés', portail: 'Portail', materiel: 'Matériel' };
 let codeVu = null, minuteurCode;
 const texteCodeAcces = (c) => (codeVu === c.id ? c.code : '••••');
 const puceCode = (c) => `<span class="code-acces ${codeVu === c.id ? 'vu' : ''}" data-code="${c.id}">${esc(texteCodeAcces(c))}</span>`;
-const codesDe = (pid) => (S.codes || []).filter((c) => (c.patient_ids || []).includes(pid));
 function montrerCode(id) {
   clearTimeout(minuteurCode);
   codeVu = codeVu === id ? null : id;
@@ -1591,7 +1590,7 @@ function listeCodesHtml() {
 }
 function vueCodes() {
   return {
-    titre: 'Codes d\'accès', retour: '#/accueil', onglet: 'accueil',
+    titre: 'Codes d\'accès', onglet: 'codes',
     actions: '<button class="btn-icone plus" data-action="nouveau-code" aria-label="Nouveau code">＋</button>',
     corps: `
       ${!api.demo && !verrouActif() ? '<a class="bandeau orange rappel-sauvegarde" href="#/reglages">Le verrou Face ID est désactivé sur ce téléphone : ces codes sont lisibles par qui le tient en main. <b>L\'activer</b></a>' : ''}
@@ -1600,13 +1599,7 @@ function vueCodes() {
       <div id="liste-codes">${listeCodesHtml()}</div>`
   };
 }
-function blocCodesPatient(p) {
-  const cs = codesDe(p.id);
-  if (cs.length) return cs.map((c) => `<div class="info-ligne"><span>${TYPE_CODE_UN[c.type]}</span><b><button class="bouton-code" data-action="voir-code" data-id="${c.id}" aria-label="Afficher le code">${puceCode(c)}</button></b></div>`).join('');
-  return p.statut === 'arrete' ? '' : `<div class="info-ligne"><span>Boîte à clés</span><b><button class="lien petit" data-action="nouveau-code" data-patient="${p.id}">Ajouter le code</button></b></div>`;
-}
 function formCode(c = {}) {
-  const lies = c.patient_ids || [];
   const noms = [...S.patients.filter((p) => p.statut !== 'arrete').map(nomPatient), ...(S.tournee || []).filter((t) => t.actif).map(nomTournee)];
   ouvrirSheet(c.id ? 'Modifier le code' : 'Nouveau code', `
     <form data-form="code-acces" data-id="${c.id || ''}" autocomplete="off">
@@ -1616,8 +1609,7 @@ function formCode(c = {}) {
         <label>Code *<input name="code" required maxlength="30" value="${esc(c.code)}" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
         <label>Type<select name="type">${Object.entries(TYPE_CODE_UN).map(([k, t]) => opt(k, t, c.type || 'boite')).join('')}</select></label>
       </div>
-      <label>Afficher aussi sur la fiche de<select name="patient_ids" multiple size="4">${S.patients.filter((p) => p.statut !== 'arrete' || lies.includes(p.id)).map((p) => `<option value="${p.id}" ${lies.includes(p.id) ? 'selected' : ''}>${esc(nomPatient(p))}</option>`).join('')}</select></label>
-      <p class="aide">Facultatif, plusieurs choix possibles. N'écris jamais l'adresse ici : nom, code et adresse réunis suffisent pour entrer chez quelqu'un.</p>
+      <p class="aide">N'écris jamais l'adresse ici : nom, code et adresse réunis suffisent pour entrer chez quelqu'un.</p>
       ${c.id && c.updated_at ? `<p class="sous">Dernière modification le ${fmt(localDate(c.updated_at))}${c.updated_by ? ` par ${esc(quiEst(c.updated_by))}` : ''}</p>` : ''}
       <button class="btn primaire large" type="submit">Enregistrer</button>
       ${c.id ? `<button class="btn danger large" type="button" data-action="supprimer-code" data-id="${c.id}">Supprimer ce code</button>` : ''}
@@ -3150,7 +3142,7 @@ const ACTIONS = {
     toast('Remise dans la liste en cours'); S.garderScroll = true; render();
   },
   'voir-code': (d) => montrerCode(d.id),
-  'nouveau-code': (d) => { const p = d.patient && patientById(d.patient); formCode(p ? { libelle: nomPatient(p), patient_ids: [p.id] } : {}); },
+  'nouveau-code': () => formCode(),
   'editer-code': (d) => { const c = S.codes.find((x) => x.id === d.id); if (c) formCode(c); },
   'supprimer-code': async (d) => {
     const c = S.codes.find((x) => x.id === d.id);
@@ -3461,14 +3453,13 @@ const FORMS = {
     S.garderScroll = true; render();
   },
   async 'code-acces'(f) {
-    const c = { id: f.dataset.id || undefined, libelle: val(f, 'libelle'), code: val(f, 'code'), type: val(f, 'type'), patient_ids: [...f.elements.patient_ids.selectedOptions].map((o) => o.value) };
+    const c = { id: f.dataset.id || undefined, libelle: val(f, 'libelle'), code: val(f, 'code'), type: val(f, 'type') };
     if (!c.libelle || !c.code) throw new Error('Indique un nom et un code');
     if (!c.id) {
       const double = S.codes.find((x) => x.type === c.type && normaliser(x.libelle) === normaliser(c.libelle));
       if (double) throw new Error(`${double.libelle} a déjà un code : modifie-le plutôt`);
-      // Nom choisi dans la liste : le code apparaît aussi sur sa fiche
-      if (!c.patient_ids.length) c.patient_ids = S.patients.filter((p) => p.statut !== 'arrete' && normaliser(nomPatient(p)) === normaliser(c.libelle)).map((p) => p.id);
     }
+    if (S.codes.find((x) => x.id === c.id)?.libelle !== c.libelle) c.patient_ids = fichesDuNom(c.libelle);
     const r = await api.saveCode(c);
     S.codes = [...S.codes.filter((x) => x.id !== r.id), r];
     sauverCopie(); toast('Code enregistré'); S.garderScroll = true; render();

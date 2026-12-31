@@ -67,7 +67,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 /* Barre d'onglets */
 .tabbar {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   background: var(--carte);
   background: color-mix(in srgb, var(--carte) 92%, transparent);
@@ -163,7 +163,7 @@ details.carte summary h2 { display: flex; }
 .med-tete { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .med-tete > div { flex: 1; }
 .dosage { color: var(--doux); }
-.poso { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 4px; }
+.poso { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 8px 0 4px; }
 .poso div { background: var(--accent-clair); border-radius: 10px; text-align: center; padding: 5px 0; }
 .poso div.zero { background: transparent; border: 1px dashed var(--trait); }
 .poso span { display: block; font-size: 11px; color: var(--doux); text-transform: uppercase; letter-spacing: .03em; }
@@ -220,7 +220,7 @@ select { background-image: linear-gradient(45deg, transparent 50%, var(--doux) 5
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
 fieldset { border: 0; padding: 0; margin: 0 0 10px; }
 legend { font-size: 14px; color: var(--doux); margin-bottom: 4px; padding: 0; }
-.poso-saisie { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.poso-saisie { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .poso-saisie legend { grid-column: 1 / -1; }
 .poso-saisie label { margin: 0; font-size: 12px; text-align: center; }
 .poso-saisie select { text-align: center; text-align-last: center; padding: 10px 4px; background-image: none; font-size: 18px; font-weight: 600; }
